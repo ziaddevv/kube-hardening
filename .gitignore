@@ -11,6 +11,7 @@ Thumbs.db
 *.env.local
 .env
 .env.*
+!.env.example
 *.kubeconfig
 kubeconfig*
 *.pem
@@ -42,6 +43,16 @@ frontend/coverage/
 frontend/playwright-report/
 frontend/test-results/
 *.tsbuildinfo
+
+# Python virtual environments, caches, and test artifacts
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+hardening-engine/.env
 
 # Temporary files
 tmp/
