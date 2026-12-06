@@ -1,0 +1,37 @@
+# Cilium Helm values for local kind development cluster (Cilium 1.20.5).
+# Reference: https://docs.cilium.io/en/stable/installation/kind/
+
+image:
+  pullPolicy: IfNotPresent
+
+# Use Kubernetes PodCIDR IPAM as recommended by Cilium's kind installation guide.
+ipam:
+  mode: kubernetes
+
+# Retain kube-proxy initially per Phase 1 requirements.
+kubeProxyReplacement: false
+
+# Enforce standard Kubernetes NetworkPolicy and CiliumNetworkPolicy / CiliumClusterwideNetworkPolicy
+# when policies select endpoints (default mode allows traffic until a policy selects a pod).
+policyEnforcementMode: default
+
+# Single operator replica is sufficient for the local 3-node kind cluster.
+operator:
+  replicas: 1
+
+# Enable Hubble and Hubble Relay for cluster-wide flow observability (internal + external).
+# No permanent filters are configured that exclude external destinations.
+# Hubble UI is intentionally disabled because we will build our own custom dashboard.
+hubble:
+  enabled: true
+  eventBufferCapacity: "8191"
+  relay:
+    enabled: true
+    replicas: 1
+  ui:
+    enabled: false
+  tls:
+    enabled: true
+    auto:
+      enabled: true
+      method: helm
