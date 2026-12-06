@@ -103,9 +103,10 @@ flowchart LR
 | Continuous realistic microservice traffic (Locust) | **Implemented** (`boutique/loadgenerator`) | Additional external-egress and policy-drift test workloads |
 | Bounded sample telemetry & sanitized config fixtures | **Implemented** (`data/samples/*.jsonl`, `data/samples/*.json`) | Used to design schemas, unit tests, and LLM prompts |
 | Go Collector (Hubble Relay gRPC + Kubernetes API) | **Implemented in Phase 2** (`collector/`) | Continuously extended with new sources if needed |
-| PostgreSQL persistence, normalization, workload resolution, edge aggregation, ANL & Security Context Go API | **Implemented in Phase 3** (`deployments/postgres/`, `collector/migrations/`, `collector/internal/{storage/postgres,inventory,normalization,identity,aggregation,securitycontext,processor}`) | Powers Phase 4 REST API/UI and Phase 5 LLM agents |
-| Custom React + TypeScript + Cytoscape.js Dashboard & REST API | *Not implemented* | Phase 4 |
-| LLM Hardening Engine (Create / Refine / Drift) + Deterministic Policy Validator | *Not implemented* | Phase 5 |
+| PostgreSQL persistence, normalization, workload resolution, 5-minute edge aggregation, exact short-window queries, ANL & Security Context Go API | **Implemented in Phase 3** (hardened in Phase 4) (`deployments/postgres/`, `collector/migrations/`, `collector/internal/{storage/postgres,inventory,normalization,identity,aggregation,securitycontext,processor}`) | Powers Phase 4 REST API and future UI / LLM agents |
+| Read-Only Backend REST API & Cytoscape.js Communication Graph Interface | **Implemented in Phase 4** (`collector/cmd/api`, `collector/internal/api/`, `deployments/api/`, `docs/api.md`, `docs/openapi.yaml`) | Consumed by future React/TypeScript dashboard and LLM agents |
+| Custom React + TypeScript + Cytoscape.js Web Dashboard | *Not implemented* | Next Phase |
+| LLM Hardening Engine (Create / Refine / Drift) + Effective Policy Evaluation + Deterministic Validator | *Not implemented* | Future Phase |
 
 ---
 

@@ -57,14 +57,14 @@ The platform consists of four modular components consuming telemetry and configu
    - Incremental, restart-safe processing & bounded retention engine (`internal/processor`):
      - `internal/normalization`: evidence-based endpoint classification (`k8s_workload`, `standalone_pod`, `k8s_infrastructure`, `node_host`, `external_ip`, `external_domain`, `unknown`), IPv4/IPv6 + TCP/UDP/SCTP/ICMP, 3-state reply status (`reply`, `non_reply`, `unknown`).
      - `internal/identity`: stable workload resolution (`Pod -> ReplicaSet -> Deployment`, `StatefulSet`, `DaemonSet`, `Pod -> Job -> CronJob`, standalone Pod) using observation-time `pod_ip_history` and delayed reconciliation for late-arriving Kubernetes metadata.
-     - `internal/aggregation`: hourly communication edge aggregation excluding reply traffic and folding egress/ingress into directed application edges + KubeGuard-inspired deterministic `AggregatedNetworkLog` (ANL) builder.
-     - `internal/securitycontext` + `cmd/context-export`: internal Go `QueryService` API and CLI (`make context-export WORKLOAD=frontend NAMESPACE=boutique`) returning workload config, Pods, candidate Services/Policies, ANL, resource history, and collection health.
+     - `internal/aggregation`: 5-minute communication edge aggregation excluding reply traffic and folding egress/ingress into directed application edges + KubeGuard-inspired deterministic `AggregatedNetworkLog` (ANL) builder.
+     - `internal/securitycontext` + `cmd/context-export`: internal Go `QueryService` API (supporting exact `normalized_flows` queries for short windows with transparent `hybrid`/`coarse_buckets` fallback) and CLI (`make context-export WORKLOAD=frontend NAMESPACE=boutique`) returning workload config, Pods, candidate Services/Policies, ANL, resource history, and collection health.
 
-3. **Component 3 — Custom Dashboard & Visualization (Planned — Phase 4)**
-   - Built from scratch using **React**, **TypeScript**, and a graph visualization library such as **Cytoscape.js** (not a fork of Hubble UI or Otterize).
-   - Displays interactive internal, cross-namespace, and external communication graphs alongside workload YAML/JSON specs, flow logs, active policies, blocked attempts, potentially excessive permissions, and hardening recommendations.
+3. **Component 3 — Read-Only Backend REST API & Custom Dashboard (API Implemented in Phase 4; Frontend Planned)**
+   - **Read-Only Backend REST API (Implemented in Phase 4)**: Go stdlib `net/http` service (`collector/cmd/api`, `collector/internal/api/`, `collector/Dockerfile.api`, `deployments/api/`) exposing 24 strictly read-only endpoints (`/healthz`, `/readyz`, `/api/v1/{status,clusters,graph,workloads,edges,resources,policies}`), backed by dedicated read-only PostgreSQL role `kube_hardening_ro` (`SELECT`-only, Secret `postgres-api-credentials`), `automountServiceAccountToken: false`, restricted local CORS allowlist, Cytoscape.js-ready communication graph with `ETag` / `304 Not Modified` polling, JSON/YAML config views, defense-in-depth Secret protection, and OpenAPI 3.0.3 spec (`docs/openapi.yaml`).
+   - **Custom Frontend Dashboard (Planned — Next Phase)**: Built from scratch using **React**, **TypeScript**, and **Cytoscape.js** (not a fork of Hubble UI or Otterize) consuming the Phase 4 REST API.
 
-4. **Component 4 — Agentic Security Hardening Engine (Planned — Phase 5)**
+4. **Component 4 — Agentic Security Hardening Engine (Planned — Future Phase)**
    - Pretrained LLMs using prompt chaining and tool-calling agents (no model training from scratch).
    - Three core workflows:
      1. **Policy Creation** — recommend least-privilege policies for unprotected workloads.
@@ -88,8 +88,9 @@ The platform consists of four modular components consuming telemetry and configu
 | GitOps Controller | Argo CD `v3.6.4` (namespace `argocd`) | Declarative GitOps management for test workloads and future platform deployments. |
 | Initial Test Workload | Google Online Boutique `v0.10.7` (namespace `boutique`) | Realistic 12-service microservice application with built-in Locust load generator; matches the KubeGuard evaluation benchmark. |
 | Collector (Phase 2) | Go `1.26.0`, `cilium v1.19.11` protobuf/gRPC API, `client-go v0.35.10`, `slog` | Native gRPC and Kubernetes dynamic informer support; `cilium v1.19.11` matches Go `1.26.0` and `client-go v0.35.10` while staying wire-compatible with Hubble Relay `v1.20.5`. |
-| Storage & Processing (Phase 3) | PostgreSQL `17.4-alpine` (`pgx/v5`), embedded SQL migrations, Go processing packages | Single-instance `StatefulSet` + `2Gi` PVC in `kube-hardening` with non-superuser `kube_hardening_app`; relational + JSONB schema, watermarked idempotent normalization/aggregation, and KubeGuard-inspired ANL/Security Context engine. |
-| Future Frontend | React + TypeScript + Cytoscape.js | Custom interactive graph and security investigation UX. |
+| Storage & Processing (Phase 3) | PostgreSQL `17.4-alpine` (`pgx/v5`), embedded SQL migrations (`001`, `002`), Go processing packages | Single-instance `StatefulSet` + `2Gi` PVC in `kube-hardening` with non-superuser `kube_hardening_app` (write) and `kube_hardening_ro` (read-only API); relational + JSONB schema, 2 GiB PVC-calibrated retention (`1h` raw / `2h` normalized / `168h` 5m edges), exact short-window queries, and KubeGuard-inspired ANL/Security Context engine. |
+| Read-Only Backend API (Phase 4) | Go `1.26.0` stdlib `net/http`, `pgx/v5`, `sigs.k8s.io/yaml`, distroless nonroot | Zero-framework read-only REST API (`:8081`), `kube_hardening_ro` DB role, no K8s API access, Cytoscape.js graph + ETag `304`, OpenAPI 3.0.3 (`docs/openapi.yaml`). |
+| Future Frontend | React + TypeScript + Cytoscape.js | Custom interactive graph and security investigation UX consuming the Phase 4 REST API. |
 
 ## 6. Current Implementation Phase & Known Limitations
 
@@ -97,14 +98,16 @@ The platform consists of four modular components consuming telemetry and configu
   - **Phase 1 — Infrastructure and Test Environment**: Reproducible `kind` cluster (`security-lab`), Cilium + Hubble Relay, Argo CD, Online Boutique managed via Argo CD with active Locust traffic, automated scripts, and bounded sample fixtures in `data/samples/`.
   - **Phase 2 — Network Flow Collector & Kubernetes Configuration Retriever**: Go collector (`collector/`), unit & live integration tests, local `FileSink` writing to `data/runtime/`, multi-stage non-root `Dockerfile`, least-privilege read-only RBAC and in-cluster manifests (`deployments/collector/`), and `docs/collector.md`.
   - **Phase 3 — PostgreSQL, Data Normalization, and Security Context Engine**: PostgreSQL `17.4-alpine` deployment (`deployments/postgres/`), embedded migrations (`collector/migrations/`), `PostgresSink` + `MultiSink` (`STORAGE_MODE=file|postgres|both`), resource inventory + `pod_ip_history`, normalization, workload identity resolution, communication edge aggregation, KubeGuard-inspired ANL & Go Security Context API (`internal/{inventory,normalization,identity,aggregation,securitycontext,processor}`), `cmd/context-export`, bounded retention, `docs/database.md`, `docs/processing.md`, and exported fixtures (`data/samples/context-frontend.json`, `data/samples/anl-frontend.json`).
-- **Known Limitations (Phase 3)**:
+  - **Phase 4 — Backend REST API & Communication Graph Interface**: Addressed Phase 3 polish items (collector refresh, 2 GiB PVC-calibrated retention & `pg_database_size()` budget monitoring, 5-minute buckets + exact `normalized_flows` short-window queries, atomic stale edge cleanup during identity reconciliation); provisioned dedicated read-only PostgreSQL role `kube_hardening_ro`; implemented and deployed strictly read-only Go REST API (`collector/cmd/api`, `collector/internal/api/`, `collector/Dockerfile.api`, `deployments/api/`) with 24 endpoints, Cytoscape.js graph + ETag `304`, JSON/YAML configs, read-only PostgreSQL integration tests, `docs/api.md`, and `docs/openapi.yaml`.
+- **Known Limitations (Phase 4)**:
   - Hubble runs at L3/L4 without injected DNS/L7 proxies; `destination_names` and `l7` are unavailable unless DNS/L7 visibility policies are explicitly configured later.
   - `PostgresSink` network telemetry is best-effort under prolonged DB outages (drops recorded in `collection_health`); resource inventory updates have stronger retry + resync guarantees.
-  - Candidate Services and Policies in `WorkloadSecurityContext` are selector/namespace associations only; authoritative effective network permission evaluation is deferred to Phase 4/5.
+  - Candidate Services and Policies returned by the API are selector/namespace associations only; authoritative effective network permission evaluation is deferred to future phases.
   - Counts represent Hubble flow observations rather than unique TCP connections or transferred bytes; advanced TCP session reconstruction is out of scope.
+  - The Phase 4 API runs on an internal `ClusterIP` service for local `port-forward` access without user authentication; authentication/authorization (OIDC/JWT/mTLS) is mandatory before any shared or production exposure.
 - **Remaining Phases (Not Yet Implemented — do not build until requested)**:
-  - Phase 4: REST/WebSocket backend API and React + TypeScript + Cytoscape.js custom dashboard + effective policy/drift views.
-  - Phase 5: LLM hardening engine (Policy Creation, Policy Refinement, Drift Investigation), deterministic policy validator, and human-approved enforcement workflow.
+  - Frontend Dashboard: React + TypeScript + Cytoscape.js custom web application consuming the Phase 4 REST API.
+  - Agentic Hardening Engine: Pretrained LLM workflows (Policy Creation, Policy Refinement, Drift Investigation), authoritative effective policy analysis, deterministic policy validator, and human-approved enforcement workflow.
 
 ## 7. Development Constraints & Rules
 

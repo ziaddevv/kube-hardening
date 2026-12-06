@@ -10,8 +10,9 @@ Inspired by [KubeGuard: LLM-Assisted Kubernetes Hardening via Configuration File
 | --- | --- | --- |
 | **Phase 1** | Reproducible local `kind` cluster (`security-lab`), Cilium CNI, Hubble + Hubble Relay, Argo CD, Google Online Boutique with active Locust load generator, sample telemetry & config collection, verification scripts, and architecture documentation. | **Implemented & Verified** |
 | **Phase 2** | Go Network Flow Collector (Hubble Relay native gRPC `GetFlows` + reconnection) and Kubernetes Configuration Retriever (`client-go` dynamic discovery, initial snapshot, live `ADDED`/`MODIFIED`/`DELETED` watch, sanitization), bounded local `FileSink` (`data/runtime/`), least-privilege read-only RBAC, multi-stage `Dockerfile`, and `kind` deployment manifests. | **Implemented & Verified** |
-| **Phase 3** | PostgreSQL `17.4-alpine` persistent deployment (`StatefulSet` + PVC + least-privilege role + `NetworkPolicy`), versioned SQL migrations, `PostgresSink` & `MultiSink` (`file`/`postgres`/`both`), Kubernetes resource inventory + history, network normalization, workload identity resolution, communication edge aggregation, KubeGuard-inspired Aggregated Network Logs (ANL), Go Security Context API, `context-export` CLI, and bounded data retention. | **Implemented & Verified** |
-| **Phase 4+** | Backend REST/WebSocket API, React/TypeScript/Cytoscape.js custom dashboard, authoritative effective policy evaluation, LLM hardening engine (Policy Creation, Policy Refinement, Drift Investigation), deterministic policy validation, and human-approved enforcement. | **Planned (Not Implemented Yet)** |
+| **Phase 3** | PostgreSQL `17.4-alpine` persistent deployment (`StatefulSet` + PVC + least-privilege roles + `NetworkPolicy`), versioned SQL migrations, `PostgresSink` & `MultiSink` (`file`/`postgres`/`both`), Kubernetes resource inventory + history, network normalization, workload identity resolution, 5-minute communication edge aggregation + exact short-window queries, KubeGuard-inspired Aggregated Network Logs (ANL), Go Security Context API, `context-export` CLI, and 2 GiB PVC-calibrated retention & storage monitoring. | **Implemented & Verified** |
+| **Phase 4** | Strictly read-only Go REST API (`collector/cmd/api`, 24 endpoints on `:8081`), dedicated read-only PostgreSQL role (`kube_hardening_ro`), Cytoscape.js-ready communication graph with `ETag`/`304` polling, workload/edge/resource/policy/ANL/Security Context inspection, JSON/YAML config views, non-root distroless container (`Dockerfile.api`), in-cluster deployment (`deployments/api/` with `automountServiceAccountToken: false`), OpenAPI 3.0.3 spec (`docs/openapi.yaml`), and live read-only PostgreSQL integration tests. | **Implemented & Verified** |
+| **Phase 5+** | React + TypeScript + Cytoscape.js custom dashboard, authoritative effective policy evaluation, LLM hardening engine (Policy Creation, Policy Refinement, Drift Investigation), deterministic policy validation, and human-approved enforcement. | **Planned (Not Implemented Yet)** |
 
 ## Repository Structure
 
@@ -331,6 +332,36 @@ With PostgreSQL port-forwarded on `localhost:5432`:
 make collector-test-postgres
 ```
 
+## Phase 4: Read-Only Backend REST API & Communication Graph
+
+### 1. Build & Deploy In-Cluster (`kube-hardening` Namespace)
+
+```bash
+make api-docker
+make api-deploy
+```
+
+The API runs as a non-root distroless container (`kube-hardening/api:v0.1.0`) with `automountServiceAccountToken: false` and connects strictly via the read-only PostgreSQL role `kube_hardening_ro` (`Secret/postgres-api-credentials`).
+
+### 2. Local Access & Smoke Testing
+
+```bash
+# Forward ClusterIP service/api:8081 locally
+make port-forward-api
+
+# Query system status and Online Boutique communication graph (exact 15m window)
+curl --noproxy 'localhost,127.0.0.1' -sS "http://127.0.0.1:8081/api/v1/status?cluster_id=security-lab" | jq '{database_read_only, collection, processing, storage: {status: .storage.status, size: .storage.database_size_human, usage_pct: .storage.usage_pct}}'
+curl --noproxy 'localhost,127.0.0.1' -sS "http://127.0.0.1:8081/api/v1/graph?cluster_id=security-lab&namespace=boutique&window=15m&include_external=true&include_dropped=true" | jq '{resolution: .metadata.observation_window.resolution, nodes: (.nodes|length), edges: (.edges|length)}'
+```
+
+### 3. Running API Unit & Read-Only PostgreSQL Tests
+
+```bash
+make api-test
+```
+
+See [`docs/api.md`](docs/api.md) and [`docs/openapi.yaml`](docs/openapi.yaml) for all 24 endpoints, query parameters, ETag polling, and security boundaries.
+
 ## Verifying the Environment
 
 Run the full automated Phase 1 verification suite:
@@ -358,6 +389,9 @@ To tear down **only** the `security-lab` kind cluster without affecting any othe
 - [`docs/collector.md`](docs/collector.md) — Phase 2 Go collector design, data contracts, reconnection/backpressure behavior, RBAC, sanitization, and telemetry limitations.
 - [`docs/database.md`](docs/database.md) — Phase 3 PostgreSQL deployment, ER diagram, embedded SQL migrations, storage modes, and bounded retention.
 - [`docs/processing.md`](docs/processing.md) — Phase 3 normalization, workload identity resolution, communication edge aggregation, KubeGuard-inspired ANL format, and Security Context Go API.
+- [`docs/api.md`](docs/api.md) — Phase 4 read-only REST API architecture, endpoints, Cytoscape.js graph semantics, verified `curl` examples, and security posture.
+- [`docs/openapi.yaml`](docs/openapi.yaml) — OpenAPI 3.0.3 specification covering all 24 Phase 4 endpoints and schemas.
 - [`applications/online-boutique/README.md`](applications/online-boutique/README.md) — Online Boutique deployment configuration and workload inventory.
 - [`deployments/collector/README.md`](deployments/collector/README.md) — in-cluster Kubernetes deployment guide and future Argo CD GitOps integration plan.
-- [`deployments/postgres/README.md`](deployments/postgres/README.md) — PostgreSQL StatefulSet, PVC, least-privilege role, and local port-forward guide.
+- [`deployments/postgres/README.md`](deployments/postgres/README.md) — PostgreSQL StatefulSet, PVC, least-privilege roles (`kube_hardening_app` + `kube_hardening_ro`), and local port-forward guide.
+- [`deployments/api/README.md`](deployments/api/README.md) — in-cluster read-only REST API deployment and port-forward guide.

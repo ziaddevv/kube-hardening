@@ -14,8 +14,9 @@ PostgreSQL runs as a single-instance `StatefulSet` in the `kube-hardening` names
 | Storage | `2Gi` PVC via `kind` `standard` (`rancher.io/local-path`, `RWO`) | Verified persistent across `pod/postgres-0` restarts |
 | Data Directory | `/var/lib/postgresql/data/pgdata` | Subdirectory avoids `lost+found` `initdb` conflicts |
 | Security Context | `runAsNonRoot: true`, UID/GID `70`, `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]`, `seccompProfile: RuntimeDefault` | Hardened non-root container execution |
-| Application Role | `kube_hardening_app` (`NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION`) | Dedicated least-privilege DB user owning `kube_hardening` database |
-| Credentials | Kubernetes Secret `kube-hardening/postgres-credentials` generated locally by `scripts/deploy-postgres.sh` | Zero passwords committed to Git |
+| Application Write Role | `kube_hardening_app` (`NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION`) | Dedicated least-privilege DB user owning `kube_hardening` database (used by Collector & migrations) |
+| Read-Only API Role | `kube_hardening_ro` (`NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION`) | Strictly `USAGE` + `SELECT`-only role (with `ALTER DEFAULT PRIVILEGES`) used exclusively by the Phase 4 REST API |
+| Credentials | Kubernetes Secrets `kube-hardening/postgres-credentials` (write) and `kube-hardening/postgres-api-credentials` (read-only) generated locally by `scripts/deploy-postgres.sh` | Zero passwords committed to Git |
 | Network Exposure | Internal `ClusterIP` `postgres.kube-hardening.svc.cluster.local:5432` + `NetworkPolicy/postgres-allow-kube-hardening` | Restricts TCP `5432` ingress to pods in `kube-hardening`; local dev uses `kubectl port-forward` |
 | Probes & Resources | `pg_isready` liveness & readiness probes; `100m/256Mi` requests, `500m/768Mi` limits | Bounded local cluster resource usage |
 
@@ -192,18 +193,22 @@ Indexes are targeted strictly to operational and query patterns (avoiding blanke
 - `idx_resources_lookup`, `idx_resources_active_kind`, `idx_resources_pod_ip`: fast workload/Pod/Service/Policy lookups.
 - `idx_pod_ip_history_lookup`: observation-time IP attribution across Pod restarts and IP reuse.
 - `idx_normalized_flows_unaggregated` & `idx_normalized_flows_unresolved`: partial indexes for incremental aggregation and delayed identity reconciliation.
+- `idx_normalized_flows_exact_window` & `idx_normalized_flows_exact_endpoints` (added in `002_phase4_api_indexes.sql`): partial indexes (`WHERE reply_status <> 'reply'`) accelerating exact short-window graph and edge-flow queries.
+- `idx_collection_health_cluster_recorded` (added in `002_phase4_api_indexes.sql`): fast status/health counter lookups.
 - `idx_comm_edges_src_workload`, `idx_comm_edges_dst_workload`, `idx_comm_edges_window`: fast workload Security Context and ANL queries.
 
 ---
 
-## 6. Data Retention (`internal/processor`)
+## 6. Data Retention & Storage Capacity Monitoring (`internal/processor`)
 
-Configurable retention windows (defaults):
+Based on live traffic measurements (~50 flows/s in `security-lab`, producing ~440 MB/h in `network_events` and ~190 MB/h in `normalized_flows`), default retention windows are calibrated specifically for the local `2Gi` PVC so storage remains safely bounded while preserving 7-day aggregated communication history:
 
-| Table | Default Retention | Env Variable / Flag | Safety Rule |
+| Table | Default Retention (2 GiB PVC) | Env Variable / Flag | Safety Rule |
 | --- | --- | --- | --- |
-| `network_events` | `7 days` (`168h`) | `RETENTION_RAW` / `--retention-raw` | Only deletes rows where `normalized_at IS NOT NULL` (or non-flow); aged unprocessed flows are skipped and logged as `retention_gap`. |
-| `normalized_flows` | `7 days` (`168h`) | `RETENTION_NORMALIZED` / `--retention-normalized` | Only deletes rows where `aggregated_at IS NOT NULL`; aged unaggregated flows are logged as `retention_gap`. |
-| `communication_edges` | `30 days` (`720h`) | `RETENTION_EDGES` / `--retention-edges` | Deletes hourly buckets with `window_end < cutoff` in bounded batches (`LIMIT 2000`). |
-| `resource_history` | `30 days` (`720h`) | `RETENTION_RESOURCE_HISTORY` / `--retention-resource-history` | Bounded batch deletes (`LIMIT 2000`). |
+| `network_events` | `1 hour` (`1h`) | `RETENTION_RAW` / `--retention-raw` | Only deletes rows where `normalized_at IS NOT NULL` (or non-flow); aged unprocessed flows are skipped and logged as `retention_gap`. |
+| `normalized_flows` | `2 hours` (`2h`) | `RETENTION_NORMALIZED` / `--retention-normalized` | Only deletes rows where `aggregated_at IS NOT NULL`; enables exact short-window API queries (`5m`, `15m`, `1h`). Aged unaggregated flows are logged as `retention_gap`. |
+| `communication_edges` | `7 days` (`168h`) | `RETENTION_EDGES` / `--retention-edges` | Deletes 5-minute buckets with `window_end < cutoff` in bounded batches (`LIMIT 10000`, up to 3 passes per 5m retention cycle). |
+| `resource_history` | `7 days` (`168h`) | `RETENTION_RESOURCE_HISTORY` / `--retention-resource-history` | Bounded batch deletes (`LIMIT 10000`). |
 | `resources` | **Never pruned by retention** | — | Current cluster inventory is preserved independently of historical retention. |
+
+Storage usage is continuously monitored via `pg_database_size(current_database())` against `DB_STORAGE_BUDGET_MB` (default `2048` MiB; `DB_STORAGE_WARN_PCT=70`, `DB_STORAGE_CRITICAL_PCT=85`) because `df` inside `kind` `local-path` volumes reports host disk space rather than the PVC quota. Threshold breaches are recorded in `collection_health` (`storage_warning`, `storage_critical`) and exposed via `GET /api/v1/status`. For longer raw retention (e.g., 7 days), provision a larger PVC and override `RETENTION_RAW`/`RETENTION_NORMALIZED`.

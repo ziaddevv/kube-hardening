@@ -21,7 +21,7 @@ flowchart TD
 
     NF["normalized_flows (UNIQUE network_event_id)"]
     WL["workloads (Logical Controllers & Standalone Pods)"]
-    CE["communication_edges (Hourly Aggregated Windows)"]
+    CE["communication_edges (5m Aggregated Windows)"]
     CH["collection_health (Interruptions, Drops, Gaps)"]
     SC["Security Context Query API (internal/securitycontext)"]
     CLI["cmd/context-export CLI (JSON / ANL Export)"]
@@ -98,13 +98,17 @@ Resolves ephemeral Pods into stable logical workloads so Pod restarts do not fra
    - `Pod -> Job -> CronJob`
    - Standalone `Pod` -> kept as `standalone_pod`.
 4. **Hubble workload hint fallback**: If a network flow arrives before the Pod object lands in `resources`, uses Hubble's `workloads[]` metadata cross-checked against controller resources in the same namespace (never confusing a `Service` with its backing workload, and never merging identically named workloads across different namespaces).
-5. **Delayed reconciliation**: `Engine.ReconcileUnresolved` periodically re-evaluates `unresolved` flows once Kubernetes metadata arrives.
+5. **Delayed reconciliation & stale edge cleanup**: `Engine.ReconcileUnresolved` periodically re-evaluates `unresolved` flows once Kubernetes metadata arrives. Whenever a previously aggregated flow is newly resolved, `ReconcileUnresolved` atomically decrements/removes the stale unresolved count from `communication_edges` and resets `aggregated_at = NULL` so the next aggregation pass writes the clean resolved edge without duplicating counts or leaving phantom unresolved edges.
 
 ---
 
-## 5. Communication Aggregation Rules (`internal/aggregation`)
+## 5. Communication Aggregation Rules & Exact Time-Window Resolution (`internal/aggregation`, `internal/securitycontext`)
 
-- **Aggregation key**: `(cluster_id, window_start [1h UTC], src_endpoint_key, dst_endpoint_key, protocol, dst_port)` (`-1` sentinel for portless protocols, exposed as `null`/omitted in Go/JSON).
+- **Aggregation key**: `(cluster_id, window_start [5m UTC], src_endpoint_key, dst_endpoint_key, protocol, dst_port)` (`-1` sentinel for portless protocols, exposed as `null`/omitted in Go/JSON).
+- **Exact vs. coarse query resolution (`QueryCommunicationEdges`)**:
+  - Recent windows (`5m`, `15m`, `1h`) covered by retained `normalized_flows` (default 2 hours) query `normalized_flows` directly using partial index `idx_normalized_flows_exact_window` and report `resolution: "exact_flows"`.
+  - Windows spanning across the `normalized_flows` retention horizon combine 5-minute `communication_edges` buckets with exact `normalized_flows` (`resolution: "hybrid"`).
+  - Older windows beyond `normalized_flows` retention query 5-minute `communication_edges` buckets (`resolution: "coarse_buckets"`, `coarse_bucket_size: "5m"`).
 - **Correctness invariants**:
   - **No reverse reply dependencies**: Confirmed `reply_status == "reply"` observations are excluded from edge generation.
   - **Single directed dependency across observation points**: Because `traffic_direction` (`EGRESS` vs `INGRESS`) is excluded from the edge key, source egress and destination ingress observations of `frontend -> cartservice:7070` fold into one directed edge instead of two separate dependencies.
@@ -135,4 +139,4 @@ The internal Go `securitycontext.QueryService` interface (`internal/securitycont
 - `ListEdgeFlows(ctx, clusterID, srcKey, dstKey, protocol, dstPort, window, limit)`
 - `GetResourceHistory(ctx, clusterID, uid, limit)`
 
-> **Important Security Notice**: Candidate Services and Policies are selector/namespace associations only. Authoritative effective network permission evaluation, drift decisions, REST APIs, frontend visualization, and LLM policy generation are intentionally deferred to later phases. Observed traffic does not prove legitimacy, and unobserved traffic does not prove an existing permission is unnecessary.
+> **Important Security Notice**: Candidate Services and Policies are selector/namespace associations only. Authoritative effective network permission evaluation, drift decisions, frontend visualization, and LLM policy generation are intentionally deferred to later phases. Observed traffic does not prove legitimacy, and unobserved traffic does not prove an existing permission is unnecessary.
