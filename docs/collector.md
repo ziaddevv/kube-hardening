@@ -16,8 +16,8 @@ flowchart LR
     HC -->|"models.NetworkEvent"| Sink["internal/output.Sink Interface"]
     KR -->|"models.ResourceEvent + ResourceSnapshot"| Sink
 
-    Sink -->|"Phase 2 Local Impl (FileSink)"| Files["data/runtime/ (JSONL + Atomic Snapshot)"]
-    Sink -.->|"Phase 3 Planned Impl"| PG[("PostgreSQL (Future)")]
+    Sink -->|"Local Mode (FileSink)"| Files["data/runtime/ (JSONL + Atomic Snapshot)"]
+    Sink -->|"Phase 3 Postgres Mode (PostgresSink)"| PG[("PostgreSQL 17 + Processing Engine")]
 ```
 
 ### Package Boundaries

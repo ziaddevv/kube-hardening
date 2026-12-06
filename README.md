@@ -10,7 +10,8 @@ Inspired by [KubeGuard: LLM-Assisted Kubernetes Hardening via Configuration File
 | --- | --- | --- |
 | **Phase 1** | Reproducible local `kind` cluster (`security-lab`), Cilium CNI, Hubble + Hubble Relay, Argo CD, Google Online Boutique with active Locust load generator, sample telemetry & config collection, verification scripts, and architecture documentation. | **Implemented & Verified** |
 | **Phase 2** | Go Network Flow Collector (Hubble Relay native gRPC `GetFlows` + reconnection) and Kubernetes Configuration Retriever (`client-go` dynamic discovery, initial snapshot, live `ADDED`/`MODIFIED`/`DELETED` watch, sanitization), bounded local `FileSink` (`data/runtime/`), least-privilege read-only RBAC, multi-stage `Dockerfile`, and `kind` deployment manifests. | **Implemented & Verified** |
-| **Phase 3+** | PostgreSQL persistent storage, flow normalization & communication graph pipeline, drift detection, React/TypeScript/Cytoscape.js custom dashboard, LLM hardening engine (Policy Creation, Policy Refinement, Drift Investigation), deterministic policy validation, and human-approved enforcement. | **Planned (Not Implemented Yet)** |
+| **Phase 3** | PostgreSQL `17.4-alpine` persistent deployment (`StatefulSet` + PVC + least-privilege role + `NetworkPolicy`), versioned SQL migrations, `PostgresSink` & `MultiSink` (`file`/`postgres`/`both`), Kubernetes resource inventory + history, network normalization, workload identity resolution, communication edge aggregation, KubeGuard-inspired Aggregated Network Logs (ANL), Go Security Context API, `context-export` CLI, and bounded data retention. | **Implemented & Verified** |
+| **Phase 4+** | Backend REST/WebSocket API, React/TypeScript/Cytoscape.js custom dashboard, authoritative effective policy evaluation, LLM hardening engine (Policy Creation, Policy Refinement, Drift Investigation), deterministic policy validation, and human-approved enforcement. | **Planned (Not Implemented Yet)** |
 
 ## Repository Structure
 
@@ -277,6 +278,59 @@ kubectl --context kind-security-lab delete -f deployments/collector/ --ignore-no
 # or: make collector-undeploy
 ```
 
+## Phase 3: PostgreSQL Storage, Processing & Security Context Export
+
+### 1. Deploy PostgreSQL (`kube-hardening` Namespace)
+
+```bash
+./scripts/deploy-postgres.sh
+# or: make postgres-deploy
+```
+
+This creates random credentials in Kubernetes Secret `kube-hardening/postgres-credentials` (never committed to Git), deploys `postgres:17.4-alpine` with a `2Gi` PVC, provisions the non-superuser `kube_hardening_app` role, and applies `NetworkPolicy/postgres-allow-kube-hardening`.
+
+### 2. Local PostgreSQL Port-Forwarding & Collector Execution
+
+Forward PostgreSQL locally (and Hubble Relay on `:4245` if running the collector locally):
+
+```bash
+kubectl --context kind-security-lab -n kube-hardening port-forward svc/postgres 5432:5432
+# or: make port-forward-postgres
+```
+
+Run the collector locally against PostgreSQL with the Phase 3 processing engine enabled:
+
+```bash
+make collector-run-postgres
+```
+
+Or run both file and PostgreSQL outputs simultaneously with `--storage-mode both`.
+
+### 3. Exporting Workload Security Context & Evaluating Log Aggregation
+
+With PostgreSQL port-forwarded on `localhost:5432`:
+
+```bash
+# Export full JSON security context for a workload
+make context-export WORKLOAD=frontend NAMESPACE=boutique
+
+# Export compact KubeGuard-inspired Aggregated Network Logs (ANL) only
+make context-export WORKLOAD=frontend NAMESPACE=boutique FORMAT=anl
+
+# Measure raw Hubble vs normalized vs ANL byte and estimated token reduction
+make context-eval NAMESPACE=boutique WINDOW=1h
+```
+
+Representative checked-in exports live at `data/samples/context-frontend.json` and `data/samples/anl-frontend.json`.
+
+### 4. Running PostgreSQL Integration Tests
+
+With PostgreSQL port-forwarded on `localhost:5432`:
+
+```bash
+make collector-test-postgres
+```
+
 ## Verifying the Environment
 
 Run the full automated Phase 1 verification suite:
@@ -302,5 +356,8 @@ To tear down **only** the `security-lab` kind cluster without affecting any othe
 - [`AGENTS.md`](AGENTS.md) — persistent project context, research foundation, technology choices, and development constraints.
 - [`docs/architecture.md`](docs/architecture.md) — planned 4-component architecture, Mermaid data-flow diagrams, Phase 1 vs. future scope, and observed Hubble telemetry field analysis.
 - [`docs/collector.md`](docs/collector.md) — Phase 2 Go collector design, data contracts, reconnection/backpressure behavior, RBAC, sanitization, and telemetry limitations.
+- [`docs/database.md`](docs/database.md) — Phase 3 PostgreSQL deployment, ER diagram, embedded SQL migrations, storage modes, and bounded retention.
+- [`docs/processing.md`](docs/processing.md) — Phase 3 normalization, workload identity resolution, communication edge aggregation, KubeGuard-inspired ANL format, and Security Context Go API.
 - [`applications/online-boutique/README.md`](applications/online-boutique/README.md) — Online Boutique deployment configuration and workload inventory.
 - [`deployments/collector/README.md`](deployments/collector/README.md) — in-cluster Kubernetes deployment guide and future Argo CD GitOps integration plan.
+- [`deployments/postgres/README.md`](deployments/postgres/README.md) — PostgreSQL StatefulSet, PVC, least-privilege role, and local port-forward guide.

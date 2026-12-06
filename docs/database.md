@@ -1,0 +1,209 @@
+# Phase 3 PostgreSQL Storage & Schema Architecture
+
+This document covers the PostgreSQL deployment, least-privilege security posture, embedded versioned SQL migrations, relational + JSONB schema, entity relationships, and configurable data retention implemented in Phase 3.
+
+---
+
+## 1. PostgreSQL Deployment (`deployments/postgres/`)
+
+PostgreSQL runs as a single-instance `StatefulSet` in the `kube-hardening` namespace — intentionally simple without an operator or HA cluster for local development:
+
+| Setting | Value | Rationale |
+| --- | --- | --- |
+| Image | `postgres:17.4-alpine` | Pinned stable PostgreSQL 17 with low memory footprint |
+| Storage | `2Gi` PVC via `kind` `standard` (`rancher.io/local-path`, `RWO`) | Verified persistent across `pod/postgres-0` restarts |
+| Data Directory | `/var/lib/postgresql/data/pgdata` | Subdirectory avoids `lost+found` `initdb` conflicts |
+| Security Context | `runAsNonRoot: true`, UID/GID `70`, `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]`, `seccompProfile: RuntimeDefault` | Hardened non-root container execution |
+| Application Role | `kube_hardening_app` (`NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION`) | Dedicated least-privilege DB user owning `kube_hardening` database |
+| Credentials | Kubernetes Secret `kube-hardening/postgres-credentials` generated locally by `scripts/deploy-postgres.sh` | Zero passwords committed to Git |
+| Network Exposure | Internal `ClusterIP` `postgres.kube-hardening.svc.cluster.local:5432` + `NetworkPolicy/postgres-allow-kube-hardening` | Restricts TCP `5432` ingress to pods in `kube-hardening`; local dev uses `kubectl port-forward` |
+| Probes & Resources | `pg_isready` liveness & readiness probes; `100m/256Mi` requests, `500m/768Mi` limits | Bounded local cluster resource usage |
+
+---
+
+## 2. Database Entity Relationship Diagram
+
+```mermaid
+erDiagram
+    network_events ||--o| normalized_flows : "normalizes to (UNIQUE network_event_id)"
+    workloads ||--o{ normalized_flows : "src_workload_id"
+    workloads ||--o{ normalized_flows : "dst_workload_id"
+    workloads ||--o{ communication_edges : "src_workload_id"
+    workloads ||--o{ communication_edges : "dst_workload_id"
+    resources ||--o{ resource_history : "tracks changes by (cluster_id, uid)"
+    resources ||--o{ pod_ip_history : "tracks pod IP intervals by (cluster_id, pod_uid)"
+
+    network_events {
+        bigserial id PK
+        text cluster_id
+        text event_uuid "UNIQUE partial index with cluster_id"
+        text event_kind "flow | lost_events | node_status | stream_interruption"
+        timestamptz observed_at
+        timestamptz collected_at
+        text node_name
+        jsonb original_event
+        jsonb stream_metadata
+        timestamptz normalized_at "processing watermark"
+    }
+
+    resources {
+        text cluster_id PK
+        text uid PK
+        text api_version
+        text kind
+        text namespace
+        text name
+        text resource_version "opaque Kubernetes RV"
+        jsonb labels
+        jsonb owner_references
+        jsonb resource_json
+        text pod_ip
+        text node_name
+        timestamptz first_seen_at
+        timestamptz last_updated_at
+        timestamptz deleted_at
+    }
+
+    resource_history {
+        bigserial id PK
+        text cluster_id
+        text uid
+        text event_type "SNAPSHOT | ADDED | MODIFIED | DELETED"
+        text api_version
+        text kind
+        text namespace
+        text name
+        text resource_version
+        jsonb resource_json
+        timestamptz collected_at
+    }
+
+    pod_ip_history {
+        bigserial id PK
+        text cluster_id
+        text pod_uid
+        text namespace
+        text pod_name
+        text pod_ip
+        timestamptz first_seen_at
+        timestamptz last_seen_at
+        timestamptz deleted_at
+    }
+
+    workloads {
+        bigserial id PK
+        text cluster_id
+        text namespace
+        text kind
+        text name
+        text controller_uid
+        text workload_key
+        jsonb labels
+        timestamptz first_seen_at
+        timestamptz last_seen_at
+        timestamptz deleted_at
+    }
+
+    normalized_flows {
+        bigserial id PK
+        bigint network_event_id FK
+        text cluster_id
+        timestamptz observed_at
+        text src_endpoint_key
+        text dst_endpoint_key
+        text src_endpoint_type
+        text dst_endpoint_type
+        text src_identity_status
+        text dst_identity_status
+        text protocol
+        int src_port
+        int dst_port
+        text verdict
+        text drop_reason
+        text traffic_direction
+        text reply_status "reply | non_reply | unknown"
+        timestamptz aggregated_at "aggregation watermark"
+    }
+
+    communication_edges {
+        bigserial id PK
+        text cluster_id
+        timestamptz window_start
+        timestamptz window_end
+        text src_endpoint_key
+        text dst_endpoint_key
+        text protocol
+        int dst_port "-1 sentinel for portless protocols"
+        timestamptz first_seen_at
+        timestamptz last_seen_at
+        bigint forwarded_observations
+        bigint dropped_observations
+        bigint other_verdict_observations
+        jsonb drop_reasons
+        jsonb dst_dns_names
+    }
+
+    collection_health {
+        bigserial id PK
+        text cluster_id
+        text component
+        text event_type
+        text severity
+        bigint count
+        text message
+        jsonb details
+        timestamptz recorded_at
+    }
+```
+
+---
+
+## 3. Migrations (`collector/migrations/`)
+
+- SQL migrations are embedded into the Go binary via `//go:embed *.sql` (`collector/migrations/embed.go`).
+- `Store.Migrate(ctx)` tracks applied versions in `schema_migrations (version, name, applied_at)` and executes each pending migration inside a transaction.
+- Re-running `Migrate` on collector restarts is completely idempotent.
+
+---
+
+## 4. Storage Modes, Backpressure, and Reliability Guarantees
+
+Configured via `STORAGE_MODE` / `--storage-mode`:
+
+- **`file`**: Existing rotating JSONL + atomic snapshot `FileSink` (`data/runtime/`) for offline development and debugging.
+- **`postgres`**: `PostgresSink` backed by `pgx/v5` `pgxpool` with batched inserts, parameterized SQL, retries, and health tracking.
+- **`both`**: `MultiSink` writing to both `FileSink` and `PostgresSink`.
+
+### Differentiated Reliability Policy
+
+| Stream | Mechanism | Delivery Guarantee |
+| --- | --- | --- |
+| **Network telemetry (`network_events`)** | Bounded async queue (`4096`), `pgx.Batch` inserts (`128` rows or `250ms`), exponential-backoff retries (`200ms -> 5s`), `ON CONFLICT (cluster_id, event_uuid) DO NOTHING` | Best-effort, idempotent by event UUID. Under prolonged DB outage or queue overflow, drops newest events, increments `DroppedNetworkEvents`, and records `sink_queue_dropped` in `collection_health` — strictly separated from Hubble `hubble_lost_events` and `hubble_stream_interruption`. |
+| **Kubernetes resource inventory (`resources` & `resource_history`)** | Dedicated ordered worker queue (`2048`) with brief backpressure wait + retries | Stronger reliability than network telemetry. If any resource event is lost during a prolonged DB outage, `PostgresSink` flags `resyncNeeded`, invokes `Retriever.TriggerResync()` upon recovery to push a fresh complete `ResourceSnapshot`, and records `k8s_resync_triggered` in `collection_health`. |
+
+---
+
+## 5. Indexing Strategy
+
+Indexes are targeted strictly to operational and query patterns (avoiding blanket GIN indexes on every JSONB column):
+
+- `uq_network_events_cluster_uuid`: partial unique index enabling idempotent UUID deduplication.
+- `idx_network_events_unnormalized`: partial index `(cluster_id, id) WHERE normalized_at IS NULL AND event_kind = 'flow'` for fast incremental normalization scans.
+- `idx_resources_lookup`, `idx_resources_active_kind`, `idx_resources_pod_ip`: fast workload/Pod/Service/Policy lookups.
+- `idx_pod_ip_history_lookup`: observation-time IP attribution across Pod restarts and IP reuse.
+- `idx_normalized_flows_unaggregated` & `idx_normalized_flows_unresolved`: partial indexes for incremental aggregation and delayed identity reconciliation.
+- `idx_comm_edges_src_workload`, `idx_comm_edges_dst_workload`, `idx_comm_edges_window`: fast workload Security Context and ANL queries.
+
+---
+
+## 6. Data Retention (`internal/processor`)
+
+Configurable retention windows (defaults):
+
+| Table | Default Retention | Env Variable / Flag | Safety Rule |
+| --- | --- | --- | --- |
+| `network_events` | `7 days` (`168h`) | `RETENTION_RAW` / `--retention-raw` | Only deletes rows where `normalized_at IS NOT NULL` (or non-flow); aged unprocessed flows are skipped and logged as `retention_gap`. |
+| `normalized_flows` | `7 days` (`168h`) | `RETENTION_NORMALIZED` / `--retention-normalized` | Only deletes rows where `aggregated_at IS NOT NULL`; aged unaggregated flows are logged as `retention_gap`. |
+| `communication_edges` | `30 days` (`720h`) | `RETENTION_EDGES` / `--retention-edges` | Deletes hourly buckets with `window_end < cutoff` in bounded batches (`LIMIT 2000`). |
+| `resource_history` | `30 days` (`720h`) | `RETENTION_RESOURCE_HISTORY` / `--retention-resource-history` | Bounded batch deletes (`LIMIT 2000`). |
+| `resources` | **Never pruned by retention** | — | Current cluster inventory is preserved independently of historical retention. |

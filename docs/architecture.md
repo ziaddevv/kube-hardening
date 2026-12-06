@@ -102,10 +102,10 @@ flowchart LR
 | Argo CD GitOps controller managing Online Boutique | **Implemented** (`infrastructure/argocd/application.yaml`) | Extended to manage platform services & approved policy manifests |
 | Continuous realistic microservice traffic (Locust) | **Implemented** (`boutique/loadgenerator`) | Additional external-egress and policy-drift test workloads |
 | Bounded sample telemetry & sanitized config fixtures | **Implemented** (`data/samples/*.jsonl`, `data/samples/*.json`) | Used to design schemas, unit tests, and LLM prompts |
-| Go Collector (Hubble Relay gRPC + Kubernetes API) | *Not implemented* | Component 1 |
-| Normalization, workload resolution, PostgreSQL, drift detection | *Not implemented* | Component 2 |
-| Custom React + TypeScript + Cytoscape.js Dashboard | *Not implemented* | Component 3 |
-| LLM Hardening Engine (Create / Refine / Drift) + Validator | *Not implemented* | Component 4 |
+| Go Collector (Hubble Relay gRPC + Kubernetes API) | **Implemented in Phase 2** (`collector/`) | Continuously extended with new sources if needed |
+| PostgreSQL persistence, normalization, workload resolution, edge aggregation, ANL & Security Context Go API | **Implemented in Phase 3** (`deployments/postgres/`, `collector/migrations/`, `collector/internal/{storage/postgres,inventory,normalization,identity,aggregation,securitycontext,processor}`) | Powers Phase 4 REST API/UI and Phase 5 LLM agents |
+| Custom React + TypeScript + Cytoscape.js Dashboard & REST API | *Not implemented* | Phase 4 |
+| LLM Hardening Engine (Create / Refine / Drift) + Deterministic Policy Validator | *Not implemented* | Phase 5 |
 
 ---
 

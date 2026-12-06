@@ -50,9 +50,15 @@ The platform consists of four modular components consuming telemetry and configu
      - `ResourceSnapshot`: `schema_version`, `cluster_id`, `captured_at`, `synced`, `discovered_resources`, `skipped_optional_crds`, `resource_counts`, `items`.
    - **Critical constraint**: Never discard external network events just because an endpoint cannot be mapped to a Kubernetes Pod.
 
-2. **Component 2 — Data Processing & Persistent Storage (Planned — Phase 3)**
-   - Normalizes raw flows, resolves ephemeral Pods to stable workload identities, classifies endpoint types (Kubernetes workload, Kubernetes infrastructure, external IP, observed external domain), preserves domain-to-IP uncertainty, aggregates communication edges, detects connection drift, and compares observed flows against effective policies.
-   - Initial persistent database candidate: **PostgreSQL** (replaces `FileSink` via `output.Sink`).
+2. **Component 2 — Data Processing & Persistent Storage (Implemented in Phase 3)**
+   - **PostgreSQL 17** (`postgres:17.4-alpine`) deployed declaratively in `kube-hardening` (`deployments/postgres/`, `scripts/deploy-postgres.sh`) with `2Gi` PVC (`standard` local-path), dedicated non-superuser role `kube_hardening_app`, secret credentials never committed to Git, and `NetworkPolicy/postgres-allow-kube-hardening`.
+   - Embedded versioned SQL migrations (`collector/migrations/001_initial_schema.sql`) managing 8 core tables: `network_events`, `resources`, `resource_history`, `pod_ip_history`, `workloads`, `communication_edges`, `collection_health`, and `schema_migrations`.
+   - `PostgresSink` (`internal/storage/postgres`) and `MultiSink` (`internal/output`) supporting `STORAGE_MODE=file|postgres|both` with `pgx/v5` pooling, batched UUID-idempotent network inserts, stronger ordered/retrying resource inventory persistence (`internal/inventory`) with automatic resync callback on resource loss, and observable drop/error counters.
+   - Incremental, restart-safe processing & bounded retention engine (`internal/processor`):
+     - `internal/normalization`: evidence-based endpoint classification (`k8s_workload`, `standalone_pod`, `k8s_infrastructure`, `node_host`, `external_ip`, `external_domain`, `unknown`), IPv4/IPv6 + TCP/UDP/SCTP/ICMP, 3-state reply status (`reply`, `non_reply`, `unknown`).
+     - `internal/identity`: stable workload resolution (`Pod -> ReplicaSet -> Deployment`, `StatefulSet`, `DaemonSet`, `Pod -> Job -> CronJob`, standalone Pod) using observation-time `pod_ip_history` and delayed reconciliation for late-arriving Kubernetes metadata.
+     - `internal/aggregation`: hourly communication edge aggregation excluding reply traffic and folding egress/ingress into directed application edges + KubeGuard-inspired deterministic `AggregatedNetworkLog` (ANL) builder.
+     - `internal/securitycontext` + `cmd/context-export`: internal Go `QueryService` API and CLI (`make context-export WORKLOAD=frontend NAMESPACE=boutique`) returning workload config, Pods, candidate Services/Policies, ANL, resource history, and collection health.
 
 3. **Component 3 — Custom Dashboard & Visualization (Planned — Phase 4)**
    - Built from scratch using **React**, **TypeScript**, and a graph visualization library such as **Cytoscape.js** (not a fork of Hubble UI or Otterize).
@@ -82,7 +88,7 @@ The platform consists of four modular components consuming telemetry and configu
 | GitOps Controller | Argo CD `v3.6.4` (namespace `argocd`) | Declarative GitOps management for test workloads and future platform deployments. |
 | Initial Test Workload | Google Online Boutique `v0.10.7` (namespace `boutique`) | Realistic 12-service microservice application with built-in Locust load generator; matches the KubeGuard evaluation benchmark. |
 | Collector (Phase 2) | Go `1.26.0`, `cilium v1.19.11` protobuf/gRPC API, `client-go v0.35.10`, `slog` | Native gRPC and Kubernetes dynamic informer support; `cilium v1.19.11` matches Go `1.26.0` and `client-go v0.35.10` while staying wire-compatible with Hubble Relay `v1.20.5`. |
-| Future Storage | PostgreSQL | Relational + JSONB support for flows, graph snapshots, policies, and audit trails. |
+| Storage & Processing (Phase 3) | PostgreSQL `17.4-alpine` (`pgx/v5`), embedded SQL migrations, Go processing packages | Single-instance `StatefulSet` + `2Gi` PVC in `kube-hardening` with non-superuser `kube_hardening_app`; relational + JSONB schema, watermarked idempotent normalization/aggregation, and KubeGuard-inspired ANL/Security Context engine. |
 | Future Frontend | React + TypeScript + Cytoscape.js | Custom interactive graph and security investigation UX. |
 
 ## 6. Current Implementation Phase & Known Limitations
@@ -90,14 +96,14 @@ The platform consists of four modular components consuming telemetry and configu
 - **Completed Phases**:
   - **Phase 1 — Infrastructure and Test Environment**: Reproducible `kind` cluster (`security-lab`), Cilium + Hubble Relay, Argo CD, Online Boutique managed via Argo CD with active Locust traffic, automated scripts, and bounded sample fixtures in `data/samples/`.
   - **Phase 2 — Network Flow Collector & Kubernetes Configuration Retriever**: Go collector (`collector/`), unit & live integration tests, local `FileSink` writing to `data/runtime/`, multi-stage non-root `Dockerfile`, least-privilege read-only RBAC and in-cluster manifests (`deployments/collector/`), and `docs/collector.md`.
-- **Known Limitations (Phase 2)**:
+  - **Phase 3 — PostgreSQL, Data Normalization, and Security Context Engine**: PostgreSQL `17.4-alpine` deployment (`deployments/postgres/`), embedded migrations (`collector/migrations/`), `PostgresSink` + `MultiSink` (`STORAGE_MODE=file|postgres|both`), resource inventory + `pod_ip_history`, normalization, workload identity resolution, communication edge aggregation, KubeGuard-inspired ANL & Go Security Context API (`internal/{inventory,normalization,identity,aggregation,securitycontext,processor}`), `cmd/context-export`, bounded retention, `docs/database.md`, `docs/processing.md`, and exported fixtures (`data/samples/context-frontend.json`, `data/samples/anl-frontend.json`).
+- **Known Limitations (Phase 3)**:
   - Hubble runs at L3/L4 without injected DNS/L7 proxies; `destination_names` and `l7` are unavailable unless DNS/L7 visibility policies are explicitly configured later.
-  - `FileSink` uses a bounded async queue (`drop-newest` under overload with drop counters) and rotating files; it is best-effort rather than lossless/exactly-once.
-  - `HUBBLE_INSECURE=true` is used for local dev because Phase 1 Relay disables server TLS (`hubble.relay.tls.server.enabled=false`).
-  - Multiple Hubble events can correspond to a single TCP connection; deduplication and edge aggregation are deferred to Phase 3.
+  - `PostgresSink` network telemetry is best-effort under prolonged DB outages (drops recorded in `collection_health`); resource inventory updates have stronger retry + resync guarantees.
+  - Candidate Services and Policies in `WorkloadSecurityContext` are selector/namespace associations only; authoritative effective network permission evaluation is deferred to Phase 4/5.
+  - Counts represent Hubble flow observations rather than unique TCP connections or transferred bytes; advanced TCP session reconstruction is out of scope.
 - **Remaining Phases (Not Yet Implemented — do not build until requested)**:
-  - Phase 3: PostgreSQL persistence, flow normalization, workload identity resolution, communication graph construction, drift detection, and effective policy analysis.
-  - Phase 4: Backend API and React + TypeScript + Cytoscape.js custom dashboard.
+  - Phase 4: REST/WebSocket backend API and React + TypeScript + Cytoscape.js custom dashboard + effective policy/drift views.
   - Phase 5: LLM hardening engine (Policy Creation, Policy Refinement, Drift Investigation), deterministic policy validator, and human-approved enforcement workflow.
 
 ## 7. Development Constraints & Rules
