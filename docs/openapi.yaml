@@ -1,0 +1,1092 @@
+openapi: 3.0.3
+info:
+  title: Agentic Kubernetes Security Hardening Platform — Read-Only Backend API
+  version: 0.1.0
+  description: |
+    Strictly read-only HTTP REST API (Phase 4) serving collected Kubernetes workload
+    configurations, communication graph snapshots (Cytoscape.js-ready), observed
+    network flows, KubeGuard-inspired Aggregated Network Logs (ANLs), Security
+    Context bundles, candidate network policy associations, and system/storage health.
+
+    ## Key Safety & Semantic Guarantees
+    - **Strictly Read-Only**: Only `GET`, `HEAD`, and `OPTIONS` are accepted; all other
+      HTTP methods return `405 Method Not Allowed`. The API connects to PostgreSQL using
+      the dedicated read-only role `kube_hardening_ro` (`SELECT`-only) and mounts no
+      Kubernetes API credentials (`automountServiceAccountToken: false`).
+    - **No Secret Exposure**: `Secret` resources are never collected and any query for
+      `kind=Secret` returns `403 Forbidden`. All returned resources pass defense-in-depth
+      redaction.
+    - **Honest Telemetry Semantics**:
+      - Observed relationships do **not** represent authorized least-privilege permissions.
+      - Dropped observations do **not** confirm security incidents.
+      - Counts represent Hubble flow observations, not unique TCP connections or bytes.
+      - Policy associations are candidate selector/namespace hints only; authoritative
+        effective permission evaluation is deferred to future phases.
+    - **Exact vs. Coarse Time Windows**: Recent windows covered by `normalized_flows`
+      return `resolution: "exact_flows"`. Older windows fall back transparently to
+      `hybrid` or `coarse_buckets` (5-minute `communication_edges` buckets).
+
+servers:
+  - url: http://localhost:8081
+    description: Local development server or kubectl port-forward (`make port-forward-api`)
+
+tags:
+  - name: Health & Status
+    description: Liveness, readiness, collection, processing, and storage diagnostics
+  - name: Clusters
+    description: Cluster discovery, cluster-wide overview metrics, and namespaces
+  - name: Communication Graph
+    description: Cytoscape.js-ready communication graph with ETag conditional polling
+  - name: Workloads
+    description: Logical workload inventory, connections, flows, specs, ANLs, and Security Contexts
+  - name: Edges
+    description: Directed communication relationship drill-down and flow inspection
+  - name: Resources
+    description: Sanitized Kubernetes/Cilium resource inventory and mutation history
+  - name: Policies
+    description: Existing NetworkPolicy / CiliumNetworkPolicy inspection (candidate associations only)
+
+paths:
+  /healthz:
+    get:
+      tags: [Health & Status]
+      summary: Process liveness probe
+      responses:
+        '200':
+          description: Process is alive
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: ok }
+                  time: { type: string, format: date-time }
+
+  /readyz:
+    get:
+      tags: [Health & Status]
+      summary: Readiness probe verifying read-only PostgreSQL connectivity
+      responses:
+        '200':
+          description: API is connected to PostgreSQL and ready to serve traffic
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: ready }
+                  database: { type: string, example: connected }
+                  time: { type: string, format: date-time }
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /api/v1/status:
+    get:
+      tags: [Health & Status]
+      summary: Comprehensive system, collector, processing, and storage health status
+      description: |
+        Explicitly separates API liveness, read-only database connectivity, collector
+        freshness, Kubernetes inventory sync, processing backlog, historical retention
+        coverage, and database storage capacity (`pg_database_size()` vs configured PVC budget).
+      parameters:
+        - $ref: '#/components/parameters/ClusterIDQuery'
+      responses:
+        '200':
+          description: Operational status snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemStatusResponse'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/clusters:
+    get:
+      tags: [Clusters]
+      summary: List known clusters present in PostgreSQL
+      responses:
+        '200':
+          description: Discovered clusters with workload, pod, policy, and observation bounds
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  clusters:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ClusterSummary'
+                  total:
+                    type: integer
+                    example: 1
+
+  /api/v1/clusters/{clusterId}/overview:
+    get:
+      tags: [Clusters]
+      summary: High-level cluster security and telemetry overview
+      parameters:
+        - $ref: '#/components/parameters/ClusterIDPath'
+        - $ref: '#/components/parameters/WindowQuery'
+        - $ref: '#/components/parameters/StartQuery'
+        - $ref: '#/components/parameters/EndQuery'
+      responses:
+        '200':
+          description: Cluster overview metrics, explicit count definitions, and caveats
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClusterOverviewResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /api/v1/clusters/{clusterId}/namespaces:
+    get:
+      tags: [Clusters]
+      summary: List namespaces in a cluster with active workload, pod, and policy counts
+      parameters:
+        - $ref: '#/components/parameters/ClusterIDPath'
+        - name: include_deleted
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        '200':
+          description: Namespace summaries
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  cluster_id: { type: string, example: security-lab }
+                  namespaces:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/NamespaceSummary'
+                  total: { type: integer }
+
+  /api/v1/graph:
+    get:
+      tags: [Communication Graph]
+      summary: Fetch Cytoscape.js-ready communication graph for a time window
+      description: |
+        Returns directed communication edges and typed endpoint nodes for the requested
+        UTC time window (`window` or explicit `start`+`end`). Supports conditional polling
+        via `ETag` and `If-None-Match` (returning `304 Not Modified` when semantic graph
+        contents and `latest_observation_at` are unchanged).
+
+        When filtering by `namespace`, external endpoints communicating with workloads in
+        that namespace are preserved whenever `include_external=true` (the default).
+      parameters:
+        - $ref: '#/components/parameters/ClusterIDQuery'
+        - name: namespace
+          in: query
+          description: Optional Kubernetes namespace filter (preserves cross-namespace and external peers)
+          schema: { type: string, example: boutique }
+        - $ref: '#/components/parameters/WindowQuery'
+        - $ref: '#/components/parameters/StartQuery'
+        - $ref: '#/components/parameters/EndQuery'
+        - name: include_external
+          in: query
+          schema: { type: boolean, default: true }
+        - name: include_infrastructure
+          in: query
+          schema: { type: boolean, default: false }
+        - name: include_dropped
+          in: query
+          schema: { type: boolean, default: true }
+        - name: include_inactive
+          in: query
+          description: Include active workloads with zero traffic in the requested window
+          schema: { type: boolean, default: false }
+        - name: include_historical
+          in: query
+          description: Include deleted workloads that still have historical traffic in the window
+          schema: { type: boolean, default: true }
+        - name: verdict
+          in: query
+          schema: { type: string, enum: [FORWARDED, DROPPED] }
+        - name: protocol
+          in: query
+          schema: { type: string, enum: [TCP, UDP, SCTP, ICMP, ICMPV6] }
+        - name: max_nodes
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 500, default: 250 }
+        - name: max_edges
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 2000, default: 1000 }
+        - name: If-None-Match
+          in: header
+          description: ETag from a previous graph response for conditional polling
+          schema: { type: string }
+      responses:
+        '200':
+          description: Communication graph snapshot
+          headers:
+            ETag:
+              description: Content hash over semantic graph nodes, edges, resolution, and latest observation
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GraphResponse'
+        '304':
+          description: Graph state unchanged since the supplied ETag
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /api/v1/workloads:
+    get:
+      tags: [Workloads]
+      summary: List logical Kubernetes workloads with filtering and pagination
+      parameters:
+        - $ref: '#/components/parameters/ClusterIDQuery'
+        - name: namespace
+          in: query
+          schema: { type: string, example: boutique }
+        - name: kind
+          in: query
+          schema: { type: string, example: Deployment }
+        - name: search
+          in: query
+          description: Case-insensitive substring match against workload name or namespace
+          schema: { type: string }
+        - name: include_deleted
+          in: query
+          schema: { type: boolean, default: false }
+        - $ref: '#/components/parameters/LimitQuery'
+        - $ref: '#/components/parameters/OffsetQuery'
+      responses:
+        '200':
+          description: Paginated list of workloads
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  workloads:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/WorkloadItem'
+                  pagination:
+                    $ref: '#/components/schemas/PaginationMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /api/v1/workloads/{workloadId}:
+    get:
+      tags: [Workloads]
+      summary: Get detailed workload metadata, pods, candidate services, policy count, and traffic summary
+      parameters:
+        - $ref: '#/components/parameters/WorkloadIDPath'
+        - $ref: '#/components/parameters/WindowQuery'
+        - $ref: '#/components/parameters/StartQuery'
+        - $ref: '#/components/parameters/EndQuery'
+      responses:
+        '200':
+          description: Workload detail payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkloadDetailResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/workloads/{workloadId}/connections:
+    get:
+      tags: [Workloads]
+      summary: Get aggregated inbound and outbound relationships for a workload
+      parameters:
+        - $ref: '#/components/parameters/WorkloadIDPath'
+        - $ref: '#/components/parameters/WindowQuery'
+        - $ref: '#/components/parameters/StartQuery'
+        - $ref: '#/components/parameters/EndQuery'
+        - name: direction
+          in: query
+          schema: { type: string, enum: [inbound, outbound, both], default: both }
+        - name: verdict
+          in: query
+          schema: { type: string, enum: [FORWARDED, DROPPED] }
+        - name: protocol
+          in: query
+          schema: { type: string, enum: [TCP, UDP, SCTP, ICMP, ICMPV6] }
+        - name: include_external
+          in: query
+          schema: { type: boolean, default: true }
+      responses:
+        '200':
+          description: Inbound and outbound directed communication edges
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  workload_id: { type: string, example: 'wl:20' }
+                  workload: { $ref: '#/components/schemas/WorkloadItem' }
+                  observation_window: { $ref: '#/components/schemas/TimeWindowMeta' }
+                  inbound:
+                    type: array
+                    items: { $ref: '#/components/schemas/GraphEdge' }
+                  outbound:
+                    type: array
+                    items: { $ref: '#/components/schemas/GraphEdge' }
+                  notice: { type: string }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/workloads/{workloadId}/flows:
+    get:
+      tags: [Workloads]
+      summary: List paginated normalized network flow observations involving a workload
+      parameters:
+        - $ref: '#/components/parameters/WorkloadIDPath'
+        - $ref: '#/components/parameters/WindowQuery'
+        - $ref: '#/components/parameters/StartQuery'
+        - $ref: '#/components/parameters/EndQuery'
+        - name: direction
+          in: query
+          schema: { type: string, enum: [inbound, outbound, both], default: both }
+        - name: verdict
+          in: query
+          schema: { type: string, enum: [FORWARDED, DROPPED] }
+        - name: protocol
+          in: query
+          schema: { type: string, enum: [TCP, UDP, SCTP, ICMP, ICMPV6] }
+        - name: include_replies
+          in: query
+          schema: { type: boolean, default: false }
+        - $ref: '#/components/parameters/LimitQuery'
+        - $ref: '#/components/parameters/OffsetQuery'
+      responses:
+        '200':
+          description: Paginated flow observations
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  workload_id: { type: string }
+                  observation_window: { $ref: '#/components/schemas/TimeWindowMeta' }
+                  flows:
+                    type: array
+                    items: { $ref: '#/components/schemas/FlowObservation' }
+                  pagination: { $ref: '#/components/schemas/PaginationMeta' }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/workloads/{workloadId}/configuration:
+    get:
+      tags: [Workloads]
+      summary: Inspect the sanitized Kubernetes controller configuration for a workload
+      parameters:
+        - $ref: '#/components/parameters/WorkloadIDPath'
+        - $ref: '#/components/parameters/FormatQuery'
+      responses:
+        '200':
+          description: Sanitized workload manifest in JSON or YAML format
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  workload_id: { type: string }
+                  workload: { $ref: '#/components/schemas/WorkloadItem' }
+                  resource: { $ref: '#/components/schemas/ResourceItem' }
+                  configuration: { type: object }
+            application/yaml:
+              schema:
+                type: string
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/workloads/{workloadId}/pods:
+    get:
+      tags: [Workloads]
+      summary: List Pods owned by a workload with sanitized container and security context details
+      parameters:
+        - $ref: '#/components/parameters/WorkloadIDPath'
+        - name: include_deleted
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        '200':
+          description: Associated pods
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  workload_id: { type: string }
+                  pods:
+                    type: array
+                    items: { $ref: '#/components/schemas/PodDetail' }
+                  total: { type: integer }
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/workloads/{workloadId}/services:
+    get:
+      tags: [Workloads]
+      summary: List candidate Services matching a workload's labels
+      parameters:
+        - $ref: '#/components/parameters/WorkloadIDPath'
+      responses:
+        '200':
+          description: Candidate Services
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  workload_id: { type: string }
+                  candidate_services:
+                    type: array
+                    items: { type: object }
+                  total: { type: integer }
+                  notice: { type: string }
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/workloads/{workloadId}/policies:
+    get:
+      tags: [Workloads]
+      summary: List candidate network policies associated with a workload
+      description: |
+        Returns namespace/selector candidate policy matches only, accompanied by an
+        explicit `candidate_association_notice` clarifying that this is not an
+        authoritative effective network permission evaluation.
+      parameters:
+        - $ref: '#/components/parameters/WorkloadIDPath'
+      responses:
+        '200':
+          description: Candidate policy associations
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  workload_id: { type: string }
+                  workload: { $ref: '#/components/schemas/WorkloadItem' }
+                  candidate_policies:
+                    type: array
+                    items: { $ref: '#/components/schemas/PolicyItem' }
+                  total: { type: integer }
+                  candidate_association_notice: { type: string }
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/workloads/{workloadId}/anl:
+    get:
+      tags: [Workloads]
+      summary: Retrieve the KubeGuard-inspired Aggregated Network Log (ANL) for a workload
+      parameters:
+        - $ref: '#/components/parameters/WorkloadIDPath'
+        - $ref: '#/components/parameters/WindowQuery'
+        - $ref: '#/components/parameters/StartQuery'
+        - $ref: '#/components/parameters/EndQuery'
+      responses:
+        '200':
+          description: Deterministic AggregatedNetworkLog JSON document
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  schema_version: { type: string, example: v1 }
+                  workload: { type: object }
+                  observation_window: { type: object }
+                  inbound: { type: array, items: { type: object } }
+                  outbound: { type: array, items: { type: object } }
+                  external_destinations: { type: array, items: { type: object } }
+                  infrastructure: { type: array, items: { type: object } }
+                  dropped_attempts: { type: array, items: { type: object } }
+                  unresolved_relationships: { type: array, items: { type: object } }
+                  collection_health: { type: object }
+                  configuration_references: { type: array, items: { type: object } }
+                  caveat: { type: string }
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/workloads/{workloadId}/security-context:
+    get:
+      tags: [Workloads]
+      summary: Retrieve the complete WorkloadSecurityContext bundle (for UI and Phase 5 LLM agents)
+      parameters:
+        - $ref: '#/components/parameters/WorkloadIDPath'
+        - $ref: '#/components/parameters/WindowQuery'
+        - $ref: '#/components/parameters/StartQuery'
+        - $ref: '#/components/parameters/EndQuery'
+      responses:
+        '200':
+          description: Full WorkloadSecurityContext including workload config, pods, candidate services/policies, ANL, history, and health
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  schema_version: { type: string, example: v1 }
+                  generated_at: { type: string, format: date-time }
+                  observation_window: { type: object }
+                  workload: { type: object }
+                  configuration: { type: object }
+                  associated_pods: { type: array, items: { type: object } }
+                  candidate_services: { type: array, items: { type: object } }
+                  candidate_policies: { type: array, items: { type: object } }
+                  aggregated_network_logs: { type: object }
+                  configuration_history: { type: array, items: { type: object } }
+                  collection_health: { type: object }
+                  policy_evaluation_notice: { type: string }
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/edges/{edgeId}:
+    get:
+      tags: [Edges]
+      summary: Inspect a specific directed communication edge and representative flow samples
+      parameters:
+        - $ref: '#/components/parameters/EdgeIDPath'
+        - $ref: '#/components/parameters/WindowQuery'
+        - $ref: '#/components/parameters/StartQuery'
+        - $ref: '#/components/parameters/EndQuery'
+      responses:
+        '200':
+          description: Edge metrics, source/target nodes, representative flows, and telemetry caveats
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EdgeDetailResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/edges/{edgeId}/flows:
+    get:
+      tags: [Edges]
+      summary: List paginated normalized flows backing a specific directed communication edge
+      parameters:
+        - $ref: '#/components/parameters/EdgeIDPath'
+        - $ref: '#/components/parameters/WindowQuery'
+        - $ref: '#/components/parameters/StartQuery'
+        - $ref: '#/components/parameters/EndQuery'
+        - name: verdict
+          in: query
+          schema: { type: string, enum: [FORWARDED, DROPPED] }
+        - name: include_replies
+          in: query
+          schema: { type: boolean, default: false }
+        - $ref: '#/components/parameters/LimitQuery'
+        - $ref: '#/components/parameters/OffsetQuery'
+      responses:
+        '200':
+          description: Paginated flow observations matching the edge tuple
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  edge_id: { type: string }
+                  observation_window: { $ref: '#/components/schemas/TimeWindowMeta' }
+                  flows:
+                    type: array
+                    items: { $ref: '#/components/schemas/FlowObservation' }
+                  pagination: { $ref: '#/components/schemas/PaginationMeta' }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /api/v1/resources:
+    get:
+      tags: [Resources]
+      summary: List sanitized Kubernetes and Cilium resources from inventory
+      parameters:
+        - $ref: '#/components/parameters/ClusterIDQuery'
+        - name: namespace
+          in: query
+          schema: { type: string }
+        - name: kind
+          in: query
+          description: Resource Kind filter (`Secret` is explicitly forbidden with 403)
+          schema: { type: string, example: Deployment }
+        - name: search
+          in: query
+          schema: { type: string }
+        - name: include_deleted
+          in: query
+          schema: { type: boolean, default: false }
+        - $ref: '#/components/parameters/LimitQuery'
+        - $ref: '#/components/parameters/OffsetQuery'
+      responses:
+        '200':
+          description: Paginated resource list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  resources:
+                    type: array
+                    items: { $ref: '#/components/schemas/ResourceItem' }
+                  pagination: { $ref: '#/components/schemas/PaginationMeta' }
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/v1/resources/{resourceId}:
+    get:
+      tags: [Resources]
+      summary: Inspect a single sanitized Kubernetes or Cilium resource in JSON or YAML
+      parameters:
+        - $ref: '#/components/parameters/ResourceIDPath'
+        - $ref: '#/components/parameters/FormatQuery'
+      responses:
+        '200':
+          description: Sanitized resource document
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ResourceItem' }
+            application/yaml:
+              schema: { type: string }
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/resources/{resourceId}/history:
+    get:
+      tags: [Resources]
+      summary: List historical SNAPSHOT/ADDED/MODIFIED/DELETED events for a resource
+      parameters:
+        - $ref: '#/components/parameters/ResourceIDPath'
+        - $ref: '#/components/parameters/LimitQuery'
+        - $ref: '#/components/parameters/OffsetQuery'
+      responses:
+        '200':
+          description: Resource mutation history
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  resource_id: { type: string }
+                  history:
+                    type: array
+                    items: { type: object }
+                  pagination: { $ref: '#/components/schemas/PaginationMeta' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/policies:
+    get:
+      tags: [Policies]
+      summary: List active NetworkPolicy, CiliumNetworkPolicy, and CiliumClusterwideNetworkPolicy objects
+      parameters:
+        - $ref: '#/components/parameters/ClusterIDQuery'
+        - name: namespace
+          in: query
+          schema: { type: string }
+        - name: kind
+          in: query
+          schema: { type: string, enum: [NetworkPolicy, CiliumNetworkPolicy, CiliumClusterwideNetworkPolicy] }
+        - $ref: '#/components/parameters/LimitQuery'
+        - $ref: '#/components/parameters/OffsetQuery'
+      responses:
+        '200':
+          description: Existing policies with candidate workload associations
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  policies:
+                    type: array
+                    items: { $ref: '#/components/schemas/PolicyItem' }
+                  pagination: { $ref: '#/components/schemas/PaginationMeta' }
+                  candidate_association_notice: { type: string }
+
+  /api/v1/policies/{policyId}:
+    get:
+      tags: [Policies]
+      summary: Inspect a single network policy in JSON or YAML
+      parameters:
+        - $ref: '#/components/parameters/PolicyIDPath'
+        - $ref: '#/components/parameters/FormatQuery'
+      responses:
+        '200':
+          description: Policy detail in JSON or YAML
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PolicyItem' }
+            application/yaml:
+              schema: { type: string }
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+components:
+  parameters:
+    ClusterIDQuery:
+      name: cluster_id
+      in: query
+      description: Target cluster ID (defaults to API `DEFAULT_CLUSTER_ID`, e.g. `security-lab`)
+      schema: { type: string, example: security-lab }
+    ClusterIDPath:
+      name: clusterId
+      in: path
+      required: true
+      schema: { type: string, example: security-lab }
+    WorkloadIDPath:
+      name: workloadId
+      in: path
+      required: true
+      description: Stable workload identifier (`wl:<int64>`)
+      schema: { type: string, example: 'wl:20' }
+    EdgeIDPath:
+      name: edgeId
+      in: path
+      required: true
+      description: Deterministic URL-safe edge identifier (`edge_<base64url>`)
+      schema: { type: string }
+    ResourceIDPath:
+      name: resourceId
+      in: path
+      required: true
+      description: Composite resource identifier (`<cluster_id>:<uid>`)
+      schema: { type: string }
+    PolicyIDPath:
+      name: policyId
+      in: path
+      required: true
+      description: Composite policy identifier (`<cluster_id>:<uid>`)
+      schema: { type: string }
+    WindowQuery:
+      name: window
+      in: query
+      description: Relative lookback window (`5m`, `15m`, `1h`, `6h`, `24h`, `7d`, or Go duration up to `168h`). Mutually exclusive with `start`/`end`.
+      schema: { type: string, default: 1h, example: 15m }
+    StartQuery:
+      name: start
+      in: query
+      description: Explicit UTC RFC3339 start timestamp (must be paired with `end`)
+      schema: { type: string, format: date-time }
+    EndQuery:
+      name: end
+      in: query
+      description: Explicit UTC RFC3339 end timestamp (must be paired with `start`)
+      schema: { type: string, format: date-time }
+    FormatQuery:
+      name: format
+      in: query
+      schema: { type: string, enum: [json, yaml], default: json }
+    LimitQuery:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+    OffsetQuery:
+      name: offset
+      in: query
+      schema: { type: integer, minimum: 0, default: 0 }
+
+  responses:
+    BadRequest:
+      description: Invalid query parameter, time window, or identifier format
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    Forbidden:
+      description: Forbidden resource query (e.g., Secret access)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    NotFound:
+      description: Requested workload, edge, resource, or policy was not found
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    ServiceUnavailable:
+      description: Read-only PostgreSQL database is unreachable
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    InternalError:
+      description: Unexpected server error
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, example: invalid_parameter }
+            message: { type: string, example: 'invalid window: must be a duration such as 5m, 15m, 1h, 6h, 24h, or 7d' }
+
+    PaginationMeta:
+      type: object
+      properties:
+        limit: { type: integer }
+        offset: { type: integer }
+        total: { type: integer }
+        has_more: { type: boolean }
+
+    TimeWindowMeta:
+      type: object
+      properties:
+        start: { type: string, format: date-time }
+        end: { type: string, format: date-time }
+        resolution:
+          type: string
+          enum: [exact_flows, hybrid, coarse_buckets]
+        exact_coverage_from: { type: string, format: date-time }
+        coarse_bucket_size: { type: string, example: 5m }
+
+    ClusterSummary:
+      type: object
+      properties:
+        cluster_id: { type: string, example: security-lab }
+        active_workloads: { type: integer, example: 26 }
+        active_pods: { type: integer, example: 40 }
+        active_policies: { type: integer, example: 8 }
+        earliest_observation: { type: string, format: date-time }
+        latest_observation: { type: string, format: date-time }
+
+    NamespaceSummary:
+      type: object
+      properties:
+        name: { type: string, example: boutique }
+        active_workloads: { type: integer, example: 12 }
+        active_pods: { type: integer, example: 12 }
+        active_policies: { type: integer, example: 0 }
+        deleted: { type: boolean }
+
+    ClusterOverviewResponse:
+      type: object
+      properties:
+        cluster_id: { type: string }
+        generated_at: { type: string, format: date-time }
+        observation_window: { $ref: '#/components/schemas/TimeWindowMeta' }
+        namespaces: { type: array, items: { type: string } }
+        active_workloads: { type: integer }
+        total_known_workloads: { type: integer }
+        active_pods: { type: integer }
+        observed_relationships: { type: integer }
+        internal_relationships: { type: integer }
+        external_relationships: { type: integer }
+        infrastructure_relationships: { type: integer }
+        forwarded_observations: { type: integer, format: int64 }
+        dropped_observations: { type: integer, format: int64 }
+        existing_policy_count: { type: integer }
+        collection_status: { type: string }
+        processing_status: { type: string }
+        last_resource_sync_at: { type: string, format: date-time }
+        available_observation_period: { type: object }
+        count_definitions: { type: object, additionalProperties: { type: string } }
+        caveats: { type: array, items: { type: string } }
+
+    WorkloadItem:
+      type: object
+      properties:
+        id: { type: string, example: 'wl:20' }
+        cluster_id: { type: string, example: security-lab }
+        namespace: { type: string, example: boutique }
+        name: { type: string, example: frontend }
+        kind: { type: string, example: Deployment }
+        controller_uid: { type: string }
+        workload_key: { type: string, example: boutique/Deployment/frontend }
+        labels: { type: object, additionalProperties: { type: string } }
+        status: { type: string, enum: [active, deleted] }
+        first_observed_at: { type: string, format: date-time }
+        last_observed_at: { type: string, format: date-time }
+        deleted_at: { type: string, format: date-time, nullable: true }
+        configuration_available: { type: boolean }
+
+    WorkloadDetailResponse:
+      type: object
+      properties:
+        workload: { $ref: '#/components/schemas/WorkloadItem' }
+        associated_pods:
+          type: array
+          items: { $ref: '#/components/schemas/PodDetail' }
+        candidate_services:
+          type: array
+          items: { type: object }
+        candidate_policy_count: { type: integer }
+        communication_summary:
+          type: object
+          properties:
+            inbound_relationships: { type: integer }
+            outbound_relationships: { type: integer }
+            external_destinations: { type: integer }
+            forwarded_observations: { type: integer, format: int64 }
+            dropped_observations: { type: integer, format: int64 }
+        observation_window: { $ref: '#/components/schemas/TimeWindowMeta' }
+
+    PodDetail:
+      type: object
+      properties:
+        uid: { type: string }
+        name: { type: string }
+        namespace: { type: string }
+        pod_ip: { type: string }
+        node_name: { type: string }
+        phase: { type: string }
+        labels: { type: object, additionalProperties: { type: string } }
+        containers: { type: array, items: { type: object } }
+        pod_security_context: { type: object }
+        first_seen_at: { type: string, format: date-time }
+        last_updated_at: { type: string, format: date-time }
+
+    GraphNode:
+      type: object
+      properties:
+        id: { type: string, example: 'k8s:boutique/Deployment/frontend' }
+        name: { type: string, example: frontend }
+        namespace: { type: string, example: boutique }
+        kind: { type: string, example: Deployment }
+        type:
+          type: string
+          enum: [workload, standalone_pod, infrastructure, node_host, external_ip, external_domain, unknown]
+        workload_id: { type: string, example: 'wl:20' }
+        controller_uid: { type: string }
+        status: { type: string, example: active }
+        labels: { type: object, additionalProperties: { type: string } }
+        dns_names: { type: array, items: { type: string } }
+        external_ip: { type: string }
+        has_traffic: { type: boolean }
+
+    GraphEdge:
+      type: object
+      properties:
+        id: { type: string }
+        source: { type: string, example: 'k8s:boutique/Deployment/loadgenerator' }
+        target: { type: string, example: 'k8s:boutique/Deployment/frontend' }
+        protocol: { type: string, example: TCP }
+        destination_port: { type: integer, example: 8080 }
+        forwarded_observations: { type: integer, format: int64, example: 1850 }
+        dropped_observations: { type: integer, format: int64, example: 0 }
+        other_verdict_observations: { type: integer, format: int64 }
+        drop_reasons: { type: object, additionalProperties: { type: integer, format: int64 } }
+        observed_dns_names: { type: array, items: { type: string } }
+        has_uncertain_origin: { type: boolean }
+        cross_namespace: { type: boolean }
+        is_external: { type: boolean }
+        first_seen: { type: string, format: date-time }
+        last_seen: { type: string, format: date-time }
+
+    GraphResponse:
+      type: object
+      properties:
+        nodes:
+          type: array
+          items: { $ref: '#/components/schemas/GraphNode' }
+        edges:
+          type: array
+          items: { $ref: '#/components/schemas/GraphEdge' }
+        metadata:
+          type: object
+          properties:
+            cluster_id: { type: string }
+            generated_at: { type: string, format: date-time }
+            latest_observation_at: { type: string, format: date-time }
+            observation_window: { $ref: '#/components/schemas/TimeWindowMeta' }
+            node_count: { type: integer }
+            edge_count: { type: integer }
+            truncated: { type: boolean }
+            collection_health: { type: object }
+            telemetry_limitations: { type: array, items: { type: string } }
+            caveat: { type: string }
+
+    EdgeDetailResponse:
+      type: object
+      properties:
+        edge: { $ref: '#/components/schemas/GraphEdge' }
+        source_node: { $ref: '#/components/schemas/GraphNode' }
+        target_node: { $ref: '#/components/schemas/GraphNode' }
+        observation_window: { $ref: '#/components/schemas/TimeWindowMeta' }
+        representative_flows:
+          type: array
+          items: { $ref: '#/components/schemas/FlowObservation' }
+        telemetry_limitations: { type: array, items: { type: string } }
+        notice: { type: string }
+
+    FlowObservation:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        observed_at: { type: string, format: date-time }
+        verdict: { type: string, example: FORWARDED }
+        drop_reason: { type: string }
+        traffic_direction: { type: string }
+        reply_status: { type: string, enum: [reply, non_reply, unknown] }
+        protocol: { type: string, example: TCP }
+        src_ip: { type: string }
+        dst_ip: { type: string }
+        src_port: { type: integer }
+        dst_port: { type: integer }
+        src_endpoint_type: { type: string }
+        dst_endpoint_type: { type: string }
+        src_namespace: { type: string }
+        dst_namespace: { type: string }
+        src_pod_name: { type: string }
+        dst_pod_name: { type: string }
+        destination_names: { type: array, items: { type: string } }
+
+    ResourceItem:
+      type: object
+      properties:
+        id: { type: string }
+        cluster_id: { type: string }
+        uid: { type: string }
+        api_version: { type: string }
+        kind: { type: string }
+        namespace: { type: string }
+        name: { type: string }
+        resource_version: { type: string }
+        labels: { type: object, additionalProperties: { type: string } }
+        status: { type: string, enum: [active, deleted] }
+        first_seen_at: { type: string, format: date-time }
+        last_updated_at: { type: string, format: date-time }
+        deleted_at: { type: string, format: date-time, nullable: true }
+        resource: { type: object }
+
+    PolicyItem:
+      type: object
+      properties:
+        id: { type: string }
+        cluster_id: { type: string }
+        uid: { type: string }
+        api_version: { type: string }
+        kind: { type: string }
+        namespace: { type: string }
+        name: { type: string }
+        policy_types: { type: array, items: { type: string } }
+        selector: { type: object }
+        ingress_rules: { type: array, items: { type: object } }
+        egress_rules: { type: array, items: { type: object } }
+        candidate_workloads:
+          type: array
+          items: { $ref: '#/components/schemas/WorkloadItem' }
+        candidate_association_notice: { type: string }
+        configuration: { type: object }
+        last_updated_at: { type: string, format: date-time }
+
+    SystemStatusResponse:
+      type: object
+      properties:
+        checked_at: { type: string, format: date-time }
+        cluster_id: { type: string }
+        api_available: { type: boolean }
+        database_connected: { type: boolean }
+        database_read_only: { type: boolean }
+        collection: { type: object }
+        inventory: { type: object }
+        processing: { type: object }
+        storage: { type: object }
+        historical_coverage: { type: object }
+        health_counters_24h: { type: object }
