@@ -1,0 +1,40 @@
+# OS and editor artifacts
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.vscode/
+.idea/
+
+# Local secrets, kubeconfigs, and environment overrides (never commit credentials)
+*.env.local
+.env
+.env.*
+*.kubeconfig
+kubeconfig*
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+*secret*.yaml
+*secret*.json
+*credentials*
+
+# Runtime collector outputs (excluded from Git; Phase 1 samples live in data/samples/)
+data/runtime/
+
+# Compiled binaries and build/test artifacts
+collector/bin/
+collector/collector
+*.test
+*.out
+coverage.*
+dist/
+build/
+
+# Temporary files
+tmp/
+*.tmp
+*.log
