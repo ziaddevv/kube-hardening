@@ -1,0 +1,649 @@
+{
+  "capturedAt": "2026-12-06T00:34:43Z",
+  "clusterContext": "kind-security-lab",
+  "namespace": {
+    "apiVersion": "v1",
+    "kind": "Namespace",
+    "metadata": {
+      "creationTimestamp": "2026-12-06T00:31:34Z",
+      "labels": {
+        "kubernetes.io/metadata.name": "boutique"
+      },
+      "name": "boutique",
+      "resourceVersion": "1621",
+      "uid": "75414af4-eb05-4497-816c-e9e616ecf847"
+    },
+    "spec": {
+      "finalizers": [
+        "kubernetes"
+      ]
+    },
+    "status": {
+      "phase": "Active"
+    }
+  },
+  "ciliumNetworkPolicies": [],
+  "ciliumClusterwideNetworkPolicies": [],
+  "ciliumEndpoints": [
+    {
+      "apiVersion": "cilium.io/v2",
+      "kind": "CiliumEndpoint",
+      "metadata": {
+        "creationTimestamp": "2026-12-06T00:31:36Z",
+        "generation": 1,
+        "labels": {
+          "app": "adservice",
+          "pod-template-hash": "854578d668"
+        },
+        "name": "adservice-854578d668-kgk5l",
+        "namespace": "boutique",
+        "ownerReferences": [
+          {
+            "apiVersion": "v1",
+            "kind": "Pod",
+            "name": "adservice-854578d668-kgk5l",
+            "uid": "b42cad19-f8d6-4974-abd6-0d0259f06976"
+          }
+        ],
+        "resourceVersion": "1826",
+        "uid": "f67b6c31-bf75-4c70-8a9d-11a20d1aeba6"
+      },
+      "status": {
+        "encryption": {},
+        "external-identifiers": {
+          "cni-attachment-id": "09b1ed1a5fff84e8570f526b974eac8ae7d032845579f278971ee37357f87e01:eth0"
+        },
+        "id": 3495,
+        "identity": {
+          "id": 755,
+          "labels": [
+            "k8s:app=adservice",
+            "k8s:io.cilium.k8s.namespace.labels.kubernetes.io/metadata.name=boutique",
+            "k8s:io.cilium.k8s.policy.cluster=default",
+            "k8s:io.cilium.k8s.policy.serviceaccount=adservice",
+            "k8s:io.kubernetes.pod.namespace=boutique"
+          ]
+        },
+        "networking": {
+          "addressing": [
+            {
+              "ipv4": "10.244.1.187"
+            }
+          ],
+          "node": "172.28.0.4"
+        },
+        "service-account": "adservice",
+        "state": "ready"
+      }
+    },
+    {
+      "apiVersion": "cilium.io/v2",
+      "kind": "CiliumEndpoint",
+      "metadata": {
+        "creationTimestamp": "2026-12-06T00:31:36Z",
+        "generation": 1,
+        "labels": {
+          "app": "cartservice",
+          "pod-template-hash": "67ff6f55c8"
+        },
+        "name": "cartservice-67ff6f55c8-9pldv",
+        "namespace": "boutique",
+        "ownerReferences": [
+          {
+            "apiVersion": "v1",
+            "kind": "Pod",
+            "name": "cartservice-67ff6f55c8-9pldv",
+            "uid": "86245698-dd39-49a9-a6b3-e1a5fb8db348"
+          }
+        ],
+        "resourceVersion": "1835",
+        "uid": "5913275a-3ded-478a-a605-6cc284c7df84"
+      },
+      "status": {
+        "encryption": {},
+        "external-identifiers": {
+          "cni-attachment-id": "4289ef396155ce9279bc5e5bf923b0345d16044a7d2674ff677f042a3c26cd54:eth0"
+        },
+        "id": 2184,
+        "identity": {
+          "id": 44322,
+          "labels": [
+            "k8s:app=cartservice",
+            "k8s:io.cilium.k8s.namespace.labels.kubernetes.io/metadata.name=boutique",
+            "k8s:io.cilium.k8s.policy.cluster=default",
+            "k8s:io.cilium.k8s.policy.serviceaccount=cartservice",
+            "k8s:io.kubernetes.pod.namespace=boutique"
+          ]
+        },
+        "networking": {
+          "addressing": [
+            {
+              "ipv4": "10.244.2.107"
+            }
+          ],
+          "node": "172.28.0.3"
+        },
+        "service-account": "cartservice",
+        "state": "ready"
+      }
+    },
+    {
+      "apiVersion": "cilium.io/v2",
+      "kind": "CiliumEndpoint",
+      "metadata": {
+        "creationTimestamp": "2026-12-06T00:31:36Z",
+        "generation": 1,
+        "labels": {
+          "app": "checkoutservice",
+          "pod-template-hash": "7c546c97fb"
+        },
+        "name": "checkoutservice-7c546c97fb-wjwd6",
+        "namespace": "boutique",
+        "ownerReferences": [
+          {
+            "apiVersion": "v1",
+            "kind": "Pod",
+            "name": "checkoutservice-7c546c97fb-wjwd6",
+            "uid": "5479ee3d-4ebf-47c9-8d65-631ed5a22bb9"
+          }
+        ],
+        "resourceVersion": "1814",
+        "uid": "0bd1edad-1b2c-4348-92d0-4fb05bdc500e"
+      },
+      "status": {
+        "encryption": {},
+        "external-identifiers": {
+          "cni-attachment-id": "7e9b2772dd688cc58a87955bc38bff351c863ec451a0effaf4302ae8cc5f51db:eth0"
+        },
+        "id": 1869,
+        "identity": {
+          "id": 15220,
+          "labels": [
+            "k8s:app=checkoutservice",
+            "k8s:io.cilium.k8s.namespace.labels.kubernetes.io/metadata.name=boutique",
+            "k8s:io.cilium.k8s.policy.cluster=default",
+            "k8s:io.cilium.k8s.policy.serviceaccount=checkoutservice",
+            "k8s:io.kubernetes.pod.namespace=boutique"
+          ]
+        },
+        "networking": {
+          "addressing": [
+            {
+              "ipv4": "10.244.1.88"
+            }
+          ],
+          "node": "172.28.0.4"
+        },
+        "service-account": "checkoutservice",
+        "state": "ready"
+      }
+    },
+    {
+      "apiVersion": "cilium.io/v2",
+      "kind": "CiliumEndpoint",
+      "metadata": {
+        "creationTimestamp": "2026-12-06T00:31:36Z",
+        "generation": 1,
+        "labels": {
+          "app": "currencyservice",
+          "pod-template-hash": "6c45c46679"
+        },
+        "name": "currencyservice-6c45c46679-4mh8v",
+        "namespace": "boutique",
+        "ownerReferences": [
+          {
+            "apiVersion": "v1",
+            "kind": "Pod",
+            "name": "currencyservice-6c45c46679-4mh8v",
+            "uid": "fa296271-6ebf-472a-af4c-a9e2640b732b"
+          }
+        ],
+        "resourceVersion": "1819",
+        "uid": "1e618ed4-fb6c-49de-bbb7-350491745bb2"
+      },
+      "status": {
+        "encryption": {},
+        "external-identifiers": {
+          "cni-attachment-id": "8fe4d50a2362b8468ee1c41ab6dbdc76b69f08aeccb4ee48158b38d465c9abbe:eth0"
+        },
+        "id": 435,
+        "identity": {
+          "id": 14709,
+          "labels": [
+            "gen:io.cilium.k8s.named-ports=grpc.TCP.7000",
+            "k8s:app=currencyservice",
+            "k8s:io.cilium.k8s.namespace.labels.kubernetes.io/metadata.name=boutique",
+            "k8s:io.cilium.k8s.policy.cluster=default",
+            "k8s:io.cilium.k8s.policy.serviceaccount=currencyservice",
+            "k8s:io.kubernetes.pod.namespace=boutique"
+          ]
+        },
+        "named-ports": [
+          {
+            "name": "grpc",
+            "port": 7000,
+            "protocol": "TCP"
+          }
+        ],
+        "networking": {
+          "addressing": [
+            {
+              "ipv4": "10.244.2.112"
+            }
+          ],
+          "node": "172.28.0.3"
+        },
+        "service-account": "currencyservice",
+        "state": "ready"
+      }
+    },
+    {
+      "apiVersion": "cilium.io/v2",
+      "kind": "CiliumEndpoint",
+      "metadata": {
+        "creationTimestamp": "2026-12-06T00:31:36Z",
+        "generation": 1,
+        "labels": {
+          "app": "emailservice",
+          "pod-template-hash": "68df7fb8cb"
+        },
+        "name": "emailservice-68df7fb8cb-9gdbl",
+        "namespace": "boutique",
+        "ownerReferences": [
+          {
+            "apiVersion": "v1",
+            "kind": "Pod",
+            "name": "emailservice-68df7fb8cb-9gdbl",
+            "uid": "a285ae8a-1972-499f-86ce-e81966b07d45"
+          }
+        ],
+        "resourceVersion": "1836",
+        "uid": "06a66127-64a6-4f58-bcea-82ced390fc33"
+      },
+      "status": {
+        "encryption": {},
+        "external-identifiers": {
+          "cni-attachment-id": "619b2c21fc24cf1604d3fa13b61f6c34acc0d44a64df5e15c8df140e6db25ebd:eth0"
+        },
+        "id": 157,
+        "identity": {
+          "id": 3798,
+          "labels": [
+            "k8s:app=emailservice",
+            "k8s:io.cilium.k8s.namespace.labels.kubernetes.io/metadata.name=boutique",
+            "k8s:io.cilium.k8s.policy.cluster=default",
+            "k8s:io.cilium.k8s.policy.serviceaccount=emailservice",
+            "k8s:io.kubernetes.pod.namespace=boutique"
+          ]
+        },
+        "networking": {
+          "addressing": [
+            {
+              "ipv4": "10.244.2.234"
+            }
+          ],
+          "node": "172.28.0.3"
+        },
+        "service-account": "emailservice",
+        "state": "ready"
+      }
+    },
+    {
+      "apiVersion": "cilium.io/v2",
+      "kind": "CiliumEndpoint",
+      "metadata": {
+        "creationTimestamp": "2026-12-06T00:31:36Z",
+        "generation": 1,
+        "labels": {
+          "app": "frontend",
+          "pod-template-hash": "6bffd66665"
+        },
+        "name": "frontend-6bffd66665-bcc2r",
+        "namespace": "boutique",
+        "ownerReferences": [
+          {
+            "apiVersion": "v1",
+            "kind": "Pod",
+            "name": "frontend-6bffd66665-bcc2r",
+            "uid": "9dc392cc-ce14-469f-9a55-61678d9a89de"
+          }
+        ],
+        "resourceVersion": "1858",
+        "uid": "29bd1eee-88e2-4cdf-a66d-959d3073c240"
+      },
+      "status": {
+        "encryption": {},
+        "external-identifiers": {
+          "cni-attachment-id": "696fadec91d48e4952ff4eddd29d3ee388d2c481d1937c96487d80bfb694ea4b:eth0"
+        },
+        "id": 1594,
+        "identity": {
+          "id": 29727,
+          "labels": [
+            "k8s:app=frontend",
+            "k8s:io.cilium.k8s.namespace.labels.kubernetes.io/metadata.name=boutique",
+            "k8s:io.cilium.k8s.policy.cluster=default",
+            "k8s:io.cilium.k8s.policy.serviceaccount=frontend",
+            "k8s:io.kubernetes.pod.namespace=boutique"
+          ]
+        },
+        "networking": {
+          "addressing": [
+            {
+              "ipv4": "10.244.2.120"
+            }
+          ],
+          "node": "172.28.0.3"
+        },
+        "service-account": "frontend",
+        "state": "ready"
+      }
+    },
+    {
+      "apiVersion": "cilium.io/v2",
+      "kind": "CiliumEndpoint",
+      "metadata": {
+        "creationTimestamp": "2026-12-06T00:31:36Z",
+        "generation": 1,
+        "labels": {
+          "app": "loadgenerator",
+          "pod-template-hash": "5cd5dd44b9"
+        },
+        "name": "loadgenerator-5cd5dd44b9-cp8qx",
+        "namespace": "boutique",
+        "ownerReferences": [
+          {
+            "apiVersion": "v1",
+            "kind": "Pod",
+            "name": "loadgenerator-5cd5dd44b9-cp8qx",
+            "uid": "b2a9b248-0503-46fe-bbfa-070099f5f9d3"
+          }
+        ],
+        "resourceVersion": "1848",
+        "uid": "c8a5f554-e96c-464b-99a5-aab76f1584a6"
+      },
+      "status": {
+        "encryption": {},
+        "external-identifiers": {
+          "cni-attachment-id": "647ecaf9c4732b7511c0d5f2dbc9280b84d283e8f62a24aadc60b8b098ecec06:eth0"
+        },
+        "id": 1510,
+        "identity": {
+          "id": 23525,
+          "labels": [
+            "k8s:app=loadgenerator",
+            "k8s:io.cilium.k8s.namespace.labels.kubernetes.io/metadata.name=boutique",
+            "k8s:io.cilium.k8s.policy.cluster=default",
+            "k8s:io.cilium.k8s.policy.serviceaccount=loadgenerator",
+            "k8s:io.kubernetes.pod.namespace=boutique"
+          ]
+        },
+        "networking": {
+          "addressing": [
+            {
+              "ipv4": "10.244.1.130"
+            }
+          ],
+          "node": "172.28.0.4"
+        },
+        "service-account": "loadgenerator",
+        "state": "ready"
+      }
+    },
+    {
+      "apiVersion": "cilium.io/v2",
+      "kind": "CiliumEndpoint",
+      "metadata": {
+        "creationTimestamp": "2026-12-06T00:31:36Z",
+        "generation": 1,
+        "labels": {
+          "app": "paymentservice",
+          "pod-template-hash": "fcf59999c"
+        },
+        "name": "paymentservice-fcf59999c-4fg8q",
+        "namespace": "boutique",
+        "ownerReferences": [
+          {
+            "apiVersion": "v1",
+            "kind": "Pod",
+            "name": "paymentservice-fcf59999c-4fg8q",
+            "uid": "3247bd57-25e6-46d9-994b-efc04e07ebce"
+          }
+        ],
+        "resourceVersion": "1815",
+        "uid": "63d64087-77e5-485b-957f-836db575572a"
+      },
+      "status": {
+        "encryption": {},
+        "external-identifiers": {
+          "cni-attachment-id": "e8cc547fc61ca7e667705800ca170b9696e74334e95c33a026782f32fadaf9ab:eth0"
+        },
+        "id": 634,
+        "identity": {
+          "id": 57728,
+          "labels": [
+            "k8s:app=paymentservice",
+            "k8s:io.cilium.k8s.namespace.labels.kubernetes.io/metadata.name=boutique",
+            "k8s:io.cilium.k8s.policy.cluster=default",
+            "k8s:io.cilium.k8s.policy.serviceaccount=paymentservice",
+            "k8s:io.kubernetes.pod.namespace=boutique"
+          ]
+        },
+        "networking": {
+          "addressing": [
+            {
+              "ipv4": "10.244.2.199"
+            }
+          ],
+          "node": "172.28.0.3"
+        },
+        "service-account": "paymentservice",
+        "state": "ready"
+      }
+    },
+    {
+      "apiVersion": "cilium.io/v2",
+      "kind": "CiliumEndpoint",
+      "metadata": {
+        "creationTimestamp": "2026-12-06T00:31:36Z",
+        "generation": 1,
+        "labels": {
+          "app": "productcatalogservice",
+          "pod-template-hash": "59d57b8c46"
+        },
+        "name": "productcatalogservice-59d57b8c46-5tn6k",
+        "namespace": "boutique",
+        "ownerReferences": [
+          {
+            "apiVersion": "v1",
+            "kind": "Pod",
+            "name": "productcatalogservice-59d57b8c46-5tn6k",
+            "uid": "210e1a72-8710-430f-aebd-1ef3cae8318d"
+          }
+        ],
+        "resourceVersion": "1811",
+        "uid": "87c33495-22ae-42f9-b7c6-82c2352069ce"
+      },
+      "status": {
+        "encryption": {},
+        "external-identifiers": {
+          "cni-attachment-id": "c5090fe4f6d93a86da82341f98d744e9f2e5f4103745be9da64a2a9559946166:eth0"
+        },
+        "id": 4062,
+        "identity": {
+          "id": 15143,
+          "labels": [
+            "k8s:app=productcatalogservice",
+            "k8s:io.cilium.k8s.namespace.labels.kubernetes.io/metadata.name=boutique",
+            "k8s:io.cilium.k8s.policy.cluster=default",
+            "k8s:io.cilium.k8s.policy.serviceaccount=productcatalogservice",
+            "k8s:io.kubernetes.pod.namespace=boutique"
+          ]
+        },
+        "networking": {
+          "addressing": [
+            {
+              "ipv4": "10.244.2.200"
+            }
+          ],
+          "node": "172.28.0.3"
+        },
+        "service-account": "productcatalogservice",
+        "state": "ready"
+      }
+    },
+    {
+      "apiVersion": "cilium.io/v2",
+      "kind": "CiliumEndpoint",
+      "metadata": {
+        "creationTimestamp": "2026-12-06T00:31:36Z",
+        "generation": 1,
+        "labels": {
+          "app": "recommendationservice",
+          "pod-template-hash": "574c444bdd"
+        },
+        "name": "recommendationservice-574c444bdd-jlvw4",
+        "namespace": "boutique",
+        "ownerReferences": [
+          {
+            "apiVersion": "v1",
+            "kind": "Pod",
+            "name": "recommendationservice-574c444bdd-jlvw4",
+            "uid": "9ce635f7-e07a-437c-8822-dc9224105d1b"
+          }
+        ],
+        "resourceVersion": "1808",
+        "uid": "c250d6dc-15af-4bba-b7a6-2d0d447d72ab"
+      },
+      "status": {
+        "encryption": {},
+        "external-identifiers": {
+          "cni-attachment-id": "86f83224a58a1a3fa19149eb93251fb28c00f2b59b62eafba7dd5b942c44ded6:eth0"
+        },
+        "id": 354,
+        "identity": {
+          "id": 2507,
+          "labels": [
+            "k8s:app=recommendationservice",
+            "k8s:io.cilium.k8s.namespace.labels.kubernetes.io/metadata.name=boutique",
+            "k8s:io.cilium.k8s.policy.cluster=default",
+            "k8s:io.cilium.k8s.policy.serviceaccount=recommendationservice",
+            "k8s:io.kubernetes.pod.namespace=boutique"
+          ]
+        },
+        "networking": {
+          "addressing": [
+            {
+              "ipv4": "10.244.1.51"
+            }
+          ],
+          "node": "172.28.0.4"
+        },
+        "service-account": "recommendationservice",
+        "state": "ready"
+      }
+    },
+    {
+      "apiVersion": "cilium.io/v2",
+      "kind": "CiliumEndpoint",
+      "metadata": {
+        "creationTimestamp": "2026-12-06T00:31:36Z",
+        "generation": 1,
+        "labels": {
+          "app": "redis-cart",
+          "pod-template-hash": "6649d766db"
+        },
+        "name": "redis-cart-6649d766db-nqkgk",
+        "namespace": "boutique",
+        "ownerReferences": [
+          {
+            "apiVersion": "v1",
+            "kind": "Pod",
+            "name": "redis-cart-6649d766db-nqkgk",
+            "uid": "48f9c80a-c2b4-441d-8e95-541790abbecc"
+          }
+        ],
+        "resourceVersion": "1833",
+        "uid": "ebf85295-310c-4ba0-ae68-da1db1a1d25e"
+      },
+      "status": {
+        "encryption": {},
+        "external-identifiers": {
+          "cni-attachment-id": "a1b5abdc20f892e3b84aa292084d75e1e96ae35067152f42f7d2c902bc5a813b:eth0"
+        },
+        "id": 35,
+        "identity": {
+          "id": 37242,
+          "labels": [
+            "k8s:app=redis-cart",
+            "k8s:io.cilium.k8s.namespace.labels.kubernetes.io/metadata.name=boutique",
+            "k8s:io.cilium.k8s.policy.cluster=default",
+            "k8s:io.cilium.k8s.policy.serviceaccount=redis-cart",
+            "k8s:io.kubernetes.pod.namespace=boutique"
+          ]
+        },
+        "networking": {
+          "addressing": [
+            {
+              "ipv4": "10.244.2.11"
+            }
+          ],
+          "node": "172.28.0.3"
+        },
+        "service-account": "redis-cart",
+        "state": "ready"
+      }
+    },
+    {
+      "apiVersion": "cilium.io/v2",
+      "kind": "CiliumEndpoint",
+      "metadata": {
+        "creationTimestamp": "2026-12-06T00:31:36Z",
+        "generation": 1,
+        "labels": {
+          "app": "shippingservice",
+          "pod-template-hash": "64cbc45b76"
+        },
+        "name": "shippingservice-64cbc45b76-zgvxj",
+        "namespace": "boutique",
+        "ownerReferences": [
+          {
+            "apiVersion": "v1",
+            "kind": "Pod",
+            "name": "shippingservice-64cbc45b76-zgvxj",
+            "uid": "92e8a71e-e690-4dd1-995c-6ab5488f87df"
+          }
+        ],
+        "resourceVersion": "1822",
+        "uid": "0c74ff86-b929-48c0-8f02-12894e4c973d"
+      },
+      "status": {
+        "encryption": {},
+        "external-identifiers": {
+          "cni-attachment-id": "cfe818adfeb4f1219635f57abac6e05a4275b390b416f18ae7c3d8e9d35b0373:eth0"
+        },
+        "id": 2369,
+        "identity": {
+          "id": 6566,
+          "labels": [
+            "k8s:app=shippingservice",
+            "k8s:io.cilium.k8s.namespace.labels.kubernetes.io/metadata.name=boutique",
+            "k8s:io.cilium.k8s.policy.cluster=default",
+            "k8s:io.cilium.k8s.policy.serviceaccount=shippingservice",
+            "k8s:io.kubernetes.pod.namespace=boutique"
+          ]
+        },
+        "networking": {
+          "addressing": [
+            {
+              "ipv4": "10.244.1.153"
+            }
+          ],
+          "node": "172.28.0.4"
+        },
+        "service-account": "shippingservice",
+        "state": "ready"
+      }
+    }
+  ]
+}
