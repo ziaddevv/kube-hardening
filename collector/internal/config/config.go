@@ -1,0 +1,522 @@
+package config
+
+import (
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const (
+	ModeLocal     = "local"
+	ModeInCluster = "in-cluster"
+
+	DefaultClusterID              = "security-lab"
+	DefaultKubeContext            = "kind-security-lab"
+	DefaultLocalHubbleAddress     = "localhost:4245"
+	DefaultInClusterHubbleAddress = "hubble-relay.kube-system.svc.cluster.local:80"
+	DefaultOutputDir              = "data/runtime"
+	DefaultMaxFileBytes           = 10 * 1024 * 1024 // 10 MiB per JSONL file before single-file rotation
+	DefaultQueueSize              = 2048
+	DefaultLogLevel               = "info"
+	DefaultBackoffInitial         = 1 * time.Second
+	DefaultBackoffMax             = 30 * time.Second
+	DefaultDialTimeout            = 10 * time.Second
+	DefaultK8sResyncPeriod        = 5 * time.Minute
+)
+
+// Config holds all runtime configuration for the collector service.
+// It is intentionally workload-agnostic and never hardcodes application namespaces.
+type Config struct {
+	ClusterID     string `json:"cluster_id"`
+	ExecutionMode string `json:"execution_mode"`
+
+	Kubeconfig  string `json:"kubeconfig"`
+	KubeContext string `json:"kube_context"`
+
+	HubbleAddress       string        `json:"hubble_address"`
+	HubbleInsecure      bool          `json:"hubble_insecure"`
+	HubbleTLSServerName string        `json:"hubble_tls_server_name"`
+	HubbleTLSCAFile     string        `json:"hubble_tls_ca_file"`
+	HubbleTLSCertFile   string        `json:"hubble_tls_cert_file"`
+	HubbleTLSKeyFile    string        `json:"hubble_tls_key_file"`
+	HubbleBackoffInit   time.Duration `json:"hubble_backoff_initial"`
+	HubbleBackoffMax    time.Duration `json:"hubble_backoff_max"`
+	HubbleDialTimeout   time.Duration `json:"hubble_dial_timeout"`
+
+	FilterNamespaces []string `json:"filter_namespaces"`
+	FilterVerdicts   []string `json:"filter_verdicts"`
+	FilterProtocols  []string `json:"filter_protocols"`
+	FilterEventTypes []string `json:"filter_event_types"`
+
+	K8sResyncPeriod          time.Duration `json:"k8s_resync_period"`
+	IncludeConfigMapMetadata bool          `json:"include_configmap_metadata"`
+
+	OutputDir          string        `json:"output_dir"`
+	OutputMaxFileBytes int64         `json:"output_max_file_bytes"`
+	OutputQueueSize    int           `json:"output_queue_size"`
+	MaxDuration        time.Duration `json:"max_duration"`
+	MaxFlowEvents      int64         `json:"max_flow_events"`
+
+	LogLevel string `json:"log_level"`
+}
+
+// Defaults returns safe defaults for local development against kind-security-lab.
+func Defaults() Config {
+	home, _ := os.UserHomeDir()
+	defaultKubeconfig := ""
+	if home != "" {
+		defaultKubeconfig = filepath.Join(home, ".kube", "config")
+	}
+	return Config{
+		ClusterID:                DefaultClusterID,
+		ExecutionMode:            ModeLocal,
+		Kubeconfig:               defaultKubeconfig,
+		KubeContext:              DefaultKubeContext,
+		HubbleAddress:            DefaultLocalHubbleAddress,
+		HubbleInsecure:           true,
+		HubbleBackoffInit:        DefaultBackoffInitial,
+		HubbleBackoffMax:         DefaultBackoffMax,
+		HubbleDialTimeout:        DefaultDialTimeout,
+		K8sResyncPeriod:          DefaultK8sResyncPeriod,
+		IncludeConfigMapMetadata: false,
+		OutputDir:                DefaultOutputDir,
+		OutputMaxFileBytes:       DefaultMaxFileBytes,
+		OutputQueueSize:          DefaultQueueSize,
+		LogLevel:                 DefaultLogLevel,
+	}
+}
+
+// Load parses configuration with precedence: CLI flags > environment variables > optional JSON config file > defaults.
+func Load(args []string) (Config, error) {
+	cfg := Defaults()
+
+	// Check for optional config file via env or pre-scan of --config flag.
+	configFile := strings.TrimSpace(os.Getenv("CONFIG_FILE"))
+	for i := 0; i < len(args); i++ {
+		if args[i] == "--config" || args[i] == "-config" {
+			if i+1 < len(args) {
+				configFile = args[i+1]
+			}
+		} else if strings.HasPrefix(args[i], "--config=") {
+			configFile = strings.TrimPrefix(args[i], "--config=")
+		} else if strings.HasPrefix(args[i], "-config=") {
+			configFile = strings.TrimPrefix(args[i], "-config=")
+		}
+	}
+	if configFile != "" {
+		if err := applyJSONFile(&cfg, configFile); err != nil {
+			return Config{}, fmt.Errorf("load config file %q: %w", configFile, err)
+		}
+	}
+
+	// Apply environment variables.
+	if err := applyEnv(&cfg); err != nil {
+		return Config{}, err
+	}
+
+	// Adjust mode-sensitive defaults when switching to in-cluster without explicit overrides.
+	if cfg.ExecutionMode == ModeInCluster {
+		if os.Getenv("HUBBLE_ADDRESS") == "" && cfg.HubbleAddress == DefaultLocalHubbleAddress {
+			cfg.HubbleAddress = DefaultInClusterHubbleAddress
+		}
+		if os.Getenv("KUBE_CONTEXT") == "" && cfg.KubeContext == DefaultKubeContext {
+			cfg.KubeContext = ""
+		}
+	}
+
+	// Parse CLI flags overriding env and config file.
+	fs := flag.NewFlagSet("collector", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+
+	var configFlag string
+	var namespacesCSV, verdictsCSV, protocolsCSV, eventTypesCSV string
+	namespacesCSV = strings.Join(cfg.FilterNamespaces, ",")
+	verdictsCSV = strings.Join(cfg.FilterVerdicts, ",")
+	protocolsCSV = strings.Join(cfg.FilterProtocols, ",")
+	eventTypesCSV = strings.Join(cfg.FilterEventTypes, ",")
+
+	fs.StringVar(&configFlag, "config", configFile, "Optional path to JSON configuration file")
+	fs.StringVar(&cfg.ClusterID, "cluster-id", cfg.ClusterID, "Logical cluster identifier attached to collected events")
+	fs.StringVar(&cfg.ExecutionMode, "mode", cfg.ExecutionMode, "Execution mode: local or in-cluster")
+	fs.StringVar(&cfg.Kubeconfig, "kubeconfig", cfg.Kubeconfig, "Path to kubeconfig file (local mode)")
+	fs.StringVar(&cfg.KubeContext, "kube-context", cfg.KubeContext, "Explicit kubeconfig context name (required in local mode)")
+	fs.StringVar(&cfg.HubbleAddress, "hubble-address", cfg.HubbleAddress, "Hubble Relay gRPC endpoint address (host:port)")
+	fs.BoolVar(&cfg.HubbleInsecure, "hubble-insecure", cfg.HubbleInsecure, "Use plaintext gRPC connection to Hubble Relay (local dev only)")
+	fs.StringVar(&cfg.HubbleTLSServerName, "hubble-tls-server-name", cfg.HubbleTLSServerName, "Expected TLS server name for Hubble Relay")
+	fs.StringVar(&cfg.HubbleTLSCAFile, "hubble-tls-ca-file", cfg.HubbleTLSCAFile, "Path to CA certificate for Hubble Relay TLS")
+	fs.StringVar(&cfg.HubbleTLSCertFile, "hubble-tls-cert-file", cfg.HubbleTLSCertFile, "Path to client certificate for Hubble Relay mTLS")
+	fs.StringVar(&cfg.HubbleTLSKeyFile, "hubble-tls-key-file", cfg.HubbleTLSKeyFile, "Path to client key for Hubble Relay mTLS")
+	fs.DurationVar(&cfg.HubbleBackoffInit, "hubble-backoff-initial", cfg.HubbleBackoffInit, "Initial reconnect backoff for Hubble Relay")
+	fs.DurationVar(&cfg.HubbleBackoffMax, "hubble-backoff-max", cfg.HubbleBackoffMax, "Maximum reconnect backoff for Hubble Relay")
+	fs.DurationVar(&cfg.HubbleDialTimeout, "hubble-dial-timeout", cfg.HubbleDialTimeout, "Connection timeout for Hubble Relay")
+	fs.StringVar(&namespacesCSV, "namespaces", namespacesCSV, "Optional comma-separated namespace filter (empty collects all namespaces)")
+	fs.StringVar(&verdictsCSV, "verdicts", verdictsCSV, "Optional comma-separated Hubble verdict filter (e.g. FORWARDED,DROPPED)")
+	fs.StringVar(&protocolsCSV, "protocols", protocolsCSV, "Optional comma-separated protocol filter (e.g. TCP,UDP)")
+	fs.StringVar(&eventTypesCSV, "event-types", eventTypesCSV, "Optional comma-separated Hubble event type filter")
+	fs.DurationVar(&cfg.K8sResyncPeriod, "k8s-resync-period", cfg.K8sResyncPeriod, "Informer resync period")
+	fs.BoolVar(&cfg.IncludeConfigMapMetadata, "include-configmap-metadata", cfg.IncludeConfigMapMetadata, "Include ConfigMap metadata without ConfigMap data contents")
+	fs.StringVar(&cfg.OutputDir, "output-dir", cfg.OutputDir, "Directory for local JSONL and snapshot output")
+	fs.Int64Var(&cfg.OutputMaxFileBytes, "max-file-bytes", cfg.OutputMaxFileBytes, "Maximum bytes per JSONL file before single-file rotation")
+	fs.IntVar(&cfg.OutputQueueSize, "queue-size", cfg.OutputQueueSize, "Bounded output queue capacity")
+	fs.DurationVar(&cfg.MaxDuration, "duration", cfg.MaxDuration, "Optional maximum collection duration for bounded runs (0 = continuous)")
+	fs.Int64Var(&cfg.MaxFlowEvents, "max-flows", cfg.MaxFlowEvents, "Optional maximum flow events to collect before exiting (0 = unlimited)")
+	fs.StringVar(&cfg.LogLevel, "log-level", cfg.LogLevel, "Log level: debug, info, warn, error")
+
+	if err := fs.Parse(args); err != nil {
+		return Config{}, fmt.Errorf("parse flags: %w", err)
+	}
+
+	// Re-apply in-cluster hubble default if --mode=in-cluster was passed without --hubble-address.
+	modeFlagSet := false
+	hubbleAddrFlagSet := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "mode" {
+			modeFlagSet = true
+		}
+		if f.Name == "hubble-address" {
+			hubbleAddrFlagSet = true
+		}
+	})
+	if modeFlagSet && cfg.ExecutionMode == ModeInCluster && !hubbleAddrFlagSet && os.Getenv("HUBBLE_ADDRESS") == "" && cfg.HubbleAddress == DefaultLocalHubbleAddress {
+		cfg.HubbleAddress = DefaultInClusterHubbleAddress
+	}
+
+	cfg.FilterNamespaces = splitCSV(namespacesCSV)
+	cfg.FilterVerdicts = splitCSV(verdictsCSV)
+	cfg.FilterProtocols = splitCSV(protocolsCSV)
+	cfg.FilterEventTypes = splitCSV(eventTypesCSV)
+
+	if err := cfg.Validate(); err != nil {
+		return Config{}, err
+	}
+	return cfg, nil
+}
+
+// Validate checks configuration invariants and prevents accidental cluster mis-targeting.
+func (c Config) Validate() error {
+	if strings.TrimSpace(c.ClusterID) == "" {
+		return errors.New("cluster_id must not be empty")
+	}
+	switch c.ExecutionMode {
+	case ModeLocal:
+		if strings.TrimSpace(c.KubeContext) == "" {
+			return errors.New("kube_context must be explicitly set in local mode to avoid targeting an unrelated cluster")
+		}
+	case ModeInCluster:
+		// Uses in-cluster ServiceAccount config; kube_context is not required.
+	default:
+		return fmt.Errorf("invalid execution_mode %q: must be %q or %q", c.ExecutionMode, ModeLocal, ModeInCluster)
+	}
+	if strings.TrimSpace(c.HubbleAddress) == "" {
+		return errors.New("hubble_address must not be empty")
+	}
+	if (c.HubbleTLSCertFile != "") != (c.HubbleTLSKeyFile != "") {
+		return errors.New("hubble_tls_cert_file and hubble_tls_key_file must both be set together")
+	}
+	if c.HubbleBackoffInit <= 0 || c.HubbleBackoffMax <= 0 || c.HubbleBackoffInit > c.HubbleBackoffMax {
+		return errors.New("hubble backoff durations must be positive and initial <= max")
+	}
+	if c.HubbleDialTimeout <= 0 {
+		return errors.New("hubble_dial_timeout must be positive")
+	}
+	if strings.TrimSpace(c.OutputDir) == "" {
+		return errors.New("output_dir must not be empty")
+	}
+	if c.OutputMaxFileBytes <= 0 {
+		return errors.New("output_max_file_bytes must be positive")
+	}
+	if c.OutputQueueSize <= 0 {
+		return errors.New("output_queue_size must be positive")
+	}
+	if c.MaxDuration < 0 {
+		return errors.New("max_duration must not be negative")
+	}
+	if c.MaxFlowEvents < 0 {
+		return errors.New("max_flow_events must not be negative")
+	}
+	if _, err := ParseLogLevel(c.LogLevel); err != nil {
+		return err
+	}
+	return nil
+}
+
+// ParseLogLevel converts string log level into slog.Level.
+func ParseLogLevel(raw string) (slog.Level, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "debug":
+		return slog.LevelDebug, nil
+	case "info", "":
+		return slog.LevelInfo, nil
+	case "warn", "warning":
+		return slog.LevelWarn, nil
+	case "error":
+		return slog.LevelError, nil
+	default:
+		return slog.LevelInfo, fmt.Errorf("invalid log_level %q: expected debug, info, warn, or error", raw)
+	}
+}
+
+type fileConfig struct {
+	ClusterID                *string  `json:"cluster_id"`
+	ExecutionMode            *string  `json:"execution_mode"`
+	Kubeconfig               *string  `json:"kubeconfig"`
+	KubeContext              *string  `json:"kube_context"`
+	HubbleAddress            *string  `json:"hubble_address"`
+	HubbleInsecure           *bool    `json:"hubble_insecure"`
+	HubbleTLSServerName      *string  `json:"hubble_tls_server_name"`
+	HubbleTLSCAFile          *string  `json:"hubble_tls_ca_file"`
+	HubbleTLSCertFile        *string  `json:"hubble_tls_cert_file"`
+	HubbleTLSKeyFile         *string  `json:"hubble_tls_key_file"`
+	HubbleBackoffInit        *string  `json:"hubble_backoff_initial"`
+	HubbleBackoffMax         *string  `json:"hubble_backoff_max"`
+	HubbleDialTimeout        *string  `json:"hubble_dial_timeout"`
+	FilterNamespaces         []string `json:"filter_namespaces"`
+	FilterVerdicts           []string `json:"filter_verdicts"`
+	FilterProtocols          []string `json:"filter_protocols"`
+	FilterEventTypes         []string `json:"filter_event_types"`
+	K8sResyncPeriod          *string  `json:"k8s_resync_period"`
+	IncludeConfigMapMetadata *bool    `json:"include_configmap_metadata"`
+	OutputDir                *string  `json:"output_dir"`
+	OutputMaxFileBytes       *int64   `json:"output_max_file_bytes"`
+	OutputQueueSize          *int     `json:"output_queue_size"`
+	MaxDuration              *string  `json:"max_duration"`
+	MaxFlowEvents            *int64   `json:"max_flow_events"`
+	LogLevel                 *string  `json:"log_level"`
+}
+
+func applyJSONFile(cfg *Config, path string) error {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var fc fileConfig
+	if err := json.Unmarshal(raw, &fc); err != nil {
+		return err
+	}
+	if fc.ClusterID != nil {
+		cfg.ClusterID = *fc.ClusterID
+	}
+	if fc.ExecutionMode != nil {
+		cfg.ExecutionMode = *fc.ExecutionMode
+	}
+	if fc.Kubeconfig != nil {
+		cfg.Kubeconfig = *fc.Kubeconfig
+	}
+	if fc.KubeContext != nil {
+		cfg.KubeContext = *fc.KubeContext
+	}
+	if fc.HubbleAddress != nil {
+		cfg.HubbleAddress = *fc.HubbleAddress
+	}
+	if fc.HubbleInsecure != nil {
+		cfg.HubbleInsecure = *fc.HubbleInsecure
+	}
+	if fc.HubbleTLSServerName != nil {
+		cfg.HubbleTLSServerName = *fc.HubbleTLSServerName
+	}
+	if fc.HubbleTLSCAFile != nil {
+		cfg.HubbleTLSCAFile = *fc.HubbleTLSCAFile
+	}
+	if fc.HubbleTLSCertFile != nil {
+		cfg.HubbleTLSCertFile = *fc.HubbleTLSCertFile
+	}
+	if fc.HubbleTLSKeyFile != nil {
+		cfg.HubbleTLSKeyFile = *fc.HubbleTLSKeyFile
+	}
+	if fc.HubbleBackoffInit != nil {
+		d, err := time.ParseDuration(*fc.HubbleBackoffInit)
+		if err != nil {
+			return fmt.Errorf("invalid hubble_backoff_initial: %w", err)
+		}
+		cfg.HubbleBackoffInit = d
+	}
+	if fc.HubbleBackoffMax != nil {
+		d, err := time.ParseDuration(*fc.HubbleBackoffMax)
+		if err != nil {
+			return fmt.Errorf("invalid hubble_backoff_max: %w", err)
+		}
+		cfg.HubbleBackoffMax = d
+	}
+	if fc.HubbleDialTimeout != nil {
+		d, err := time.ParseDuration(*fc.HubbleDialTimeout)
+		if err != nil {
+			return fmt.Errorf("invalid hubble_dial_timeout: %w", err)
+		}
+		cfg.HubbleDialTimeout = d
+	}
+	if fc.FilterNamespaces != nil {
+		cfg.FilterNamespaces = fc.FilterNamespaces
+	}
+	if fc.FilterVerdicts != nil {
+		cfg.FilterVerdicts = fc.FilterVerdicts
+	}
+	if fc.FilterProtocols != nil {
+		cfg.FilterProtocols = fc.FilterProtocols
+	}
+	if fc.FilterEventTypes != nil {
+		cfg.FilterEventTypes = fc.FilterEventTypes
+	}
+	if fc.K8sResyncPeriod != nil {
+		d, err := time.ParseDuration(*fc.K8sResyncPeriod)
+		if err != nil {
+			return fmt.Errorf("invalid k8s_resync_period: %w", err)
+		}
+		cfg.K8sResyncPeriod = d
+	}
+	if fc.IncludeConfigMapMetadata != nil {
+		cfg.IncludeConfigMapMetadata = *fc.IncludeConfigMapMetadata
+	}
+	if fc.OutputDir != nil {
+		cfg.OutputDir = *fc.OutputDir
+	}
+	if fc.OutputMaxFileBytes != nil {
+		cfg.OutputMaxFileBytes = *fc.OutputMaxFileBytes
+	}
+	if fc.OutputQueueSize != nil {
+		cfg.OutputQueueSize = *fc.OutputQueueSize
+	}
+	if fc.MaxDuration != nil {
+		d, err := time.ParseDuration(*fc.MaxDuration)
+		if err != nil {
+			return fmt.Errorf("invalid max_duration: %w", err)
+		}
+		cfg.MaxDuration = d
+	}
+	if fc.MaxFlowEvents != nil {
+		cfg.MaxFlowEvents = *fc.MaxFlowEvents
+	}
+	if fc.LogLevel != nil {
+		cfg.LogLevel = *fc.LogLevel
+	}
+	return nil
+}
+
+func applyEnv(cfg *Config) error {
+	setStr := func(env string, target *string) {
+		if v, ok := os.LookupEnv(env); ok && strings.TrimSpace(v) != "" {
+			*target = strings.TrimSpace(v)
+		}
+	}
+	setBool := func(env string, target *bool) error {
+		if v, ok := os.LookupEnv(env); ok && strings.TrimSpace(v) != "" {
+			b, err := strconv.ParseBool(strings.TrimSpace(v))
+			if err != nil {
+				return fmt.Errorf("invalid %s=%q: %w", env, v, err)
+			}
+			*target = b
+		}
+		return nil
+	}
+	setDuration := func(env string, target *time.Duration) error {
+		if v, ok := os.LookupEnv(env); ok && strings.TrimSpace(v) != "" {
+			d, err := time.ParseDuration(strings.TrimSpace(v))
+			if err != nil {
+				return fmt.Errorf("invalid %s=%q: %w", env, v, err)
+			}
+			*target = d
+		}
+		return nil
+	}
+	setInt64 := func(env string, target *int64) error {
+		if v, ok := os.LookupEnv(env); ok && strings.TrimSpace(v) != "" {
+			n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
+			if err != nil {
+				return fmt.Errorf("invalid %s=%q: %w", env, v, err)
+			}
+			*target = n
+		}
+		return nil
+	}
+	setInt := func(env string, target *int) error {
+		if v, ok := os.LookupEnv(env); ok && strings.TrimSpace(v) != "" {
+			n, err := strconv.Atoi(strings.TrimSpace(v))
+			if err != nil {
+				return fmt.Errorf("invalid %s=%q: %w", env, v, err)
+			}
+			*target = n
+		}
+		return nil
+	}
+
+	setStr("CLUSTER_ID", &cfg.ClusterID)
+	setStr("EXECUTION_MODE", &cfg.ExecutionMode)
+	setStr("KUBECONFIG", &cfg.Kubeconfig)
+	setStr("KUBE_CONTEXT", &cfg.KubeContext)
+	setStr("HUBBLE_ADDRESS", &cfg.HubbleAddress)
+	setStr("HUBBLE_TLS_SERVER_NAME", &cfg.HubbleTLSServerName)
+	setStr("HUBBLE_TLS_CA_FILE", &cfg.HubbleTLSCAFile)
+	setStr("HUBBLE_TLS_CERT_FILE", &cfg.HubbleTLSCertFile)
+	setStr("HUBBLE_TLS_KEY_FILE", &cfg.HubbleTLSKeyFile)
+	setStr("OUTPUT_DIR", &cfg.OutputDir)
+	setStr("LOG_LEVEL", &cfg.LogLevel)
+
+	if err := setBool("HUBBLE_INSECURE", &cfg.HubbleInsecure); err != nil {
+		return err
+	}
+	if err := setBool("INCLUDE_CONFIGMAP_METADATA", &cfg.IncludeConfigMapMetadata); err != nil {
+		return err
+	}
+	if err := setDuration("HUBBLE_BACKOFF_INITIAL", &cfg.HubbleBackoffInit); err != nil {
+		return err
+	}
+	if err := setDuration("HUBBLE_BACKOFF_MAX", &cfg.HubbleBackoffMax); err != nil {
+		return err
+	}
+	if err := setDuration("HUBBLE_DIAL_TIMEOUT", &cfg.HubbleDialTimeout); err != nil {
+		return err
+	}
+	if err := setDuration("K8S_RESYNC_PERIOD", &cfg.K8sResyncPeriod); err != nil {
+		return err
+	}
+	if err := setDuration("MAX_DURATION", &cfg.MaxDuration); err != nil {
+		return err
+	}
+	if err := setInt64("OUTPUT_MAX_FILE_BYTES", &cfg.OutputMaxFileBytes); err != nil {
+		return err
+	}
+	if err := setInt("OUTPUT_QUEUE_SIZE", &cfg.OutputQueueSize); err != nil {
+		return err
+	}
+	if err := setInt64("MAX_FLOW_EVENTS", &cfg.MaxFlowEvents); err != nil {
+		return err
+	}
+
+	if v, ok := os.LookupEnv("FILTER_NAMESPACES"); ok {
+		cfg.FilterNamespaces = splitCSV(v)
+	}
+	if v, ok := os.LookupEnv("FILTER_VERDICTS"); ok {
+		cfg.FilterVerdicts = splitCSV(v)
+	}
+	if v, ok := os.LookupEnv("FILTER_PROTOCOLS"); ok {
+		cfg.FilterProtocols = splitCSV(v)
+	}
+	if v, ok := os.LookupEnv("FILTER_EVENT_TYPES"); ok {
+		cfg.FilterEventTypes = splitCSV(v)
+	}
+	return nil
+}
+
+func splitCSV(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if trimmed := strings.TrimSpace(p); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
