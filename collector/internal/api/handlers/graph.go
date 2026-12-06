@@ -247,7 +247,20 @@ func (s *Server) HandleGraph(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 
-	writeJSON(w, r, http.StatusOK, resp, true)
+	etagBasis := struct {
+		Nodes      []apimodels.GraphNode `json:"nodes"`
+		Edges      []apimodels.GraphEdge `json:"edges"`
+		Latest     *time.Time            `json:"latest"`
+		Resolution string                `json:"resolution"`
+		Truncated  bool                  `json:"truncated"`
+	}{
+		Nodes:      resp.Nodes,
+		Edges:      resp.Edges,
+		Latest:     resp.Metadata.LatestObservationAt,
+		Resolution: resp.Metadata.ObservationWindow.Resolution,
+		Truncated:  resp.Metadata.Truncated,
+	}
+	writeJSONWithETag(w, r, http.StatusOK, resp, etagBasis, true)
 }
 
 func (s *Server) loadWorkloadIndex(ctx context.Context, clusterID, namespace string, includeDeleted bool) (map[int64]apimodels.WorkloadItem, map[string]apimodels.WorkloadItem, []apimodels.WorkloadItem) {

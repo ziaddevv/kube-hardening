@@ -84,6 +84,12 @@ func NewServer(store *postgres.Store, opts ServerOptions) *Server {
 
 // writeJSON marshals payload as JSON and supports ETag / If-None-Match conditional responses when cacheable is true.
 func writeJSON(w http.ResponseWriter, r *http.Request, status int, payload any, cacheable bool) {
+	writeJSONWithETag(w, r, status, payload, nil, cacheable)
+}
+
+// writeJSONWithETag hashes etagBasis (if non-nil) rather than volatile response timestamps
+// such as generated_at so polling clients reliably receive 304 Not Modified when data is unchanged.
+func writeJSONWithETag(w http.ResponseWriter, r *http.Request, status int, payload any, etagBasis any, cacheable bool) {
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "encode_error", "failed to encode JSON response")
@@ -92,7 +98,13 @@ func writeJSON(w http.ResponseWriter, r *http.Request, status int, payload any, 
 	raw = append(raw, '\n')
 
 	if cacheable && status == http.StatusOK {
-		sum := sha256.Sum256(raw)
+		hashInput := raw
+		if etagBasis != nil {
+			if basisBytes, bErr := json.Marshal(etagBasis); bErr == nil {
+				hashInput = basisBytes
+			}
+		}
+		sum := sha256.Sum256(hashInput)
 		etag := `"` + hex.EncodeToString(sum[:12]) + `"`
 		w.Header().Set("ETag", etag)
 		w.Header().Set("Cache-Control", "no-cache")
