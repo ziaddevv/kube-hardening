@@ -1,0 +1,51 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --surface: 248 250 252;
+    --surface-subtle: 241 245 249;
+    --surface-elevated: 255 255 255;
+    --border: 226 232 240;
+    --fg: 15 23 42;
+    --fg-muted: 71 85 105;
+    --accent: 15 118 110;
+    --accent-fg: 255 255 255;
+  }
+
+  .dark {
+    --surface: 11 15 25;
+    --surface-subtle: 17 24 39;
+    --surface-elevated: 20 28 44;
+    --border: 38 49 70;
+    --fg: 241 245 249;
+    --fg-muted: 148 163 184;
+    --accent: 20 184 166;
+    --accent-fg: 9 14 23;
+  }
+
+  body {
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  * {
+    @apply border-border;
+  }
+}
+
+/* Crisp thin scrollbars for engineering tables and config panels */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgb(var(--border));
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgb(var(--fg-muted) / 0.5);
+}

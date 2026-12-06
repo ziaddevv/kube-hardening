@@ -34,6 +34,14 @@ coverage.*
 dist/
 build/
 
+# Frontend dependencies and build/test caches
+node_modules/
+frontend/dist/
+frontend/.vite/
+frontend/coverage/
+frontend/playwright-report/
+frontend/test-results/
+
 # Temporary files
 tmp/
 *.tmp
