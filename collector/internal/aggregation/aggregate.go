@@ -16,9 +16,10 @@ import (
 // (such as ICMPv4/ICMPv6) does not have transport-layer port numbers.
 const PortNone = -1
 
-// DefaultWindowSize buckets edges by 1-hour UTC intervals to support both
-// recent-window and historical queries while keeping row counts bounded.
-const DefaultWindowSize = time.Hour
+// DefaultWindowSize buckets historical edges into 5-minute UTC intervals so
+// coarse rollups remain granular for dashboard queries even after raw/normalized
+// flows expire under bounded retention.
+const DefaultWindowSize = 5 * time.Minute
 
 // EdgeKey uniquely identifies an aggregated directed communication relationship
 // within a time window. Note that traffic_direction is intentionally omitted so

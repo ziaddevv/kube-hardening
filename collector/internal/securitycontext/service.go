@@ -337,61 +337,15 @@ func (s *Service) ListWorkloads(ctx context.Context, clusterID, namespace string
 }
 
 func (s *Service) ListCommunicationEdges(ctx context.Context, clusterID, namespace string, window aggregation.ObservationWindow) ([]aggregation.EdgeAggregate, error) {
-	if window.End.IsZero() {
-		window.End = time.Now().UTC()
-	}
-	if window.Start.IsZero() {
-		window.Start = window.End.Add(-1 * time.Hour)
-	}
-
-	var (
-		rows pgx.Rows
-		err  error
-	)
-	if strings.TrimSpace(namespace) != "" {
-		rows, err = s.store.Pool().Query(ctx, `
-			SELECT
-				src_endpoint_key, dst_endpoint_key, src_endpoint_type, dst_endpoint_type,
-				src_namespace, dst_namespace, src_workload_kind, src_workload_name,
-				dst_workload_kind, dst_workload_name, protocol, dst_port,
-				MIN(first_seen_at), MAX(last_seen_at),
-				SUM(forwarded_observations), SUM(dropped_observations), SUM(other_verdict_observations),
-				COALESCE(jsonb_agg(drop_reasons), '[]'::jsonb),
-				COALESCE(jsonb_agg(dst_dns_names), '[]'::jsonb)
-			FROM communication_edges
-			WHERE cluster_id = $1
-			  AND window_end >= $2 AND window_start <= $3
-			  AND (src_namespace = $4 OR dst_namespace = $4)
-			GROUP BY src_endpoint_key, dst_endpoint_key, src_endpoint_type, dst_endpoint_type,
-			         src_namespace, dst_namespace, src_workload_kind, src_workload_name,
-			         dst_workload_kind, dst_workload_name, protocol, dst_port
-			ORDER BY SUM(forwarded_observations) + SUM(dropped_observations) DESC, src_endpoint_key, dst_endpoint_key
-		`, clusterID, window.Start.UTC(), window.End.UTC(), namespace)
-	} else {
-		rows, err = s.store.Pool().Query(ctx, `
-			SELECT
-				src_endpoint_key, dst_endpoint_key, src_endpoint_type, dst_endpoint_type,
-				src_namespace, dst_namespace, src_workload_kind, src_workload_name,
-				dst_workload_kind, dst_workload_name, protocol, dst_port,
-				MIN(first_seen_at), MAX(last_seen_at),
-				SUM(forwarded_observations), SUM(dropped_observations), SUM(other_verdict_observations),
-				COALESCE(jsonb_agg(drop_reasons), '[]'::jsonb),
-				COALESCE(jsonb_agg(dst_dns_names), '[]'::jsonb)
-			FROM communication_edges
-			WHERE cluster_id = $1
-			  AND window_end >= $2 AND window_start <= $3
-			GROUP BY src_endpoint_key, dst_endpoint_key, src_endpoint_type, dst_endpoint_type,
-			         src_namespace, dst_namespace, src_workload_kind, src_workload_name,
-			         dst_workload_kind, dst_workload_name, protocol, dst_port
-			ORDER BY SUM(forwarded_observations) + SUM(dropped_observations) DESC, src_endpoint_key, dst_endpoint_key
-		`, clusterID, window.Start.UTC(), window.End.UTC())
-	}
+	res, err := s.QueryCommunicationEdges(ctx, EdgeQuery{
+		ClusterID: clusterID,
+		Namespace: namespace,
+		Window:    window,
+	})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-
-	return scanAggregatedEdges(rows, clusterID, window)
+	return res.Edges, nil
 }
 
 func (s *Service) ListWorkloadFlows(ctx context.Context, clusterID, namespace, workloadName string, window aggregation.ObservationWindow, limit int) ([]FlowObservation, error) {
@@ -690,34 +644,21 @@ func (s *Service) findCandidatePolicies(ctx context.Context, clusterID, namespac
 }
 
 func (s *Service) queryWorkloadEdges(ctx context.Context, clusterID, namespace, workloadName string, window aggregation.ObservationWindow, outbound bool) ([]aggregation.EdgeAggregate, error) {
-	colFilter := "src_namespace = $4 AND src_workload_name = $5"
+	dir := "outbound"
 	if !outbound {
-		colFilter = "dst_namespace = $4 AND dst_workload_name = $5"
+		dir = "inbound"
 	}
-	query := fmt.Sprintf(`
-		SELECT
-			src_endpoint_key, dst_endpoint_key, src_endpoint_type, dst_endpoint_type,
-			src_namespace, dst_namespace, src_workload_kind, src_workload_name,
-			dst_workload_kind, dst_workload_name, protocol, dst_port,
-			MIN(first_seen_at), MAX(last_seen_at),
-			SUM(forwarded_observations), SUM(dropped_observations), SUM(other_verdict_observations),
-			COALESCE(jsonb_agg(drop_reasons), '[]'::jsonb),
-			COALESCE(jsonb_agg(dst_dns_names), '[]'::jsonb)
-		FROM communication_edges
-		WHERE cluster_id = $1
-		  AND window_end >= $2 AND window_start <= $3
-		  AND %s
-		GROUP BY src_endpoint_key, dst_endpoint_key, src_endpoint_type, dst_endpoint_type,
-		         src_namespace, dst_namespace, src_workload_kind, src_workload_name,
-		         dst_workload_kind, dst_workload_name, protocol, dst_port
-	`, colFilter)
-
-	rows, err := s.store.Pool().Query(ctx, query, clusterID, window.Start.UTC(), window.End.UTC(), namespace, workloadName)
+	res, err := s.QueryCommunicationEdges(ctx, EdgeQuery{
+		ClusterID:    clusterID,
+		WorkloadNS:   namespace,
+		WorkloadName: workloadName,
+		Direction:    dir,
+		Window:       window,
+	})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	return scanAggregatedEdges(rows, clusterID, window)
+	return res.Edges, nil
 }
 
 func (s *Service) queryCollectionHealth(ctx context.Context, clusterID string, window aggregation.ObservationWindow) (aggregation.ANLCollectionHealth, error) {
@@ -755,39 +696,6 @@ func (s *Service) queryCollectionHealth(ctx context.Context, clusterID string, w
 		}
 	}
 	return h, rows.Err()
-}
-
-func scanAggregatedEdges(rows pgx.Rows, clusterID string, window aggregation.ObservationWindow) ([]aggregation.EdgeAggregate, error) {
-	out := []aggregation.EdgeAggregate{}
-	for rows.Next() {
-		var (
-			e          aggregation.EdgeAggregate
-			dstPortVal int
-			reasonsArr []byte
-			dnsArr     []byte
-		)
-		if err := rows.Scan(
-			&e.SrcEndpointKey, &e.DstEndpointKey, &e.SrcEndpointType, &e.DstEndpointType,
-			&e.SrcNamespace, &e.DstNamespace, &e.SrcWorkloadKind, &e.SrcWorkloadName,
-			&e.DstWorkloadKind, &e.DstWorkloadName, &e.Protocol, &dstPortVal,
-			&e.FirstSeenAt, &e.LastSeenAt,
-			&e.ForwardedObservations, &e.DroppedObservations, &e.OtherVerdictObservations,
-			&reasonsArr, &dnsArr,
-		); err != nil {
-			return nil, err
-		}
-		e.ClusterID = clusterID
-		e.WindowStart = window.Start
-		e.WindowEnd = window.End
-		if dstPortVal != aggregation.PortNone {
-			p := dstPortVal
-			e.DstPort = &p
-		}
-		e.DropReasons = mergeDropReasonMaps(reasonsArr)
-		e.DstDNSNames = mergeDNSLists(dnsArr)
-		out = append(out, e)
-	}
-	return out, rows.Err()
 }
 
 func scanFlowObservations(rows pgx.Rows) ([]FlowObservation, error) {
