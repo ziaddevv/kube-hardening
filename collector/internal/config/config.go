@@ -18,13 +18,27 @@ const (
 	ModeLocal     = "local"
 	ModeInCluster = "in-cluster"
 
+	StorageModeFile     = "file"
+	StorageModePostgres = "postgres"
+	StorageModeBoth     = "both"
+
 	DefaultClusterID              = "security-lab"
 	DefaultKubeContext            = "kind-security-lab"
 	DefaultLocalHubbleAddress     = "localhost:4245"
 	DefaultInClusterHubbleAddress = "hubble-relay.kube-system.svc.cluster.local:80"
+	DefaultStorageMode            = StorageModeFile
 	DefaultOutputDir              = "data/runtime"
 	DefaultMaxFileBytes           = 10 * 1024 * 1024 // 10 MiB per JSONL file before single-file rotation
 	DefaultQueueSize              = 2048
+	DefaultPostgresMaxConns       = 10
+	DefaultPostgresBatchSize      = 128
+	DefaultPostgresFlushInterval  = 250 * time.Millisecond
+	DefaultProcessingInterval     = 2 * time.Second
+	DefaultRetentionRaw           = 7 * 24 * time.Hour
+	DefaultRetentionNormalized    = 7 * 24 * time.Hour
+	DefaultRetentionEdges         = 30 * 24 * time.Hour
+	DefaultRetentionHistory       = 30 * 24 * time.Hour
+	DefaultRetentionInterval      = 1 * time.Hour
 	DefaultLogLevel               = "info"
 	DefaultBackoffInitial         = 1 * time.Second
 	DefaultBackoffMax             = 30 * time.Second
@@ -59,6 +73,19 @@ type Config struct {
 	K8sResyncPeriod          time.Duration `json:"k8s_resync_period"`
 	IncludeConfigMapMetadata bool          `json:"include_configmap_metadata"`
 
+	StorageMode              string        `json:"storage_mode"`
+	DatabaseURL              string        `json:"database_url"`
+	PostgresMaxConns         int           `json:"postgres_max_conns"`
+	PostgresBatchSize        int           `json:"postgres_batch_size"`
+	PostgresFlushInterval    time.Duration `json:"postgres_flush_interval"`
+	EnableProcessing         bool          `json:"enable_processing"`
+	ProcessingInterval       time.Duration `json:"processing_interval"`
+	RetentionRaw             time.Duration `json:"retention_raw"`
+	RetentionNormalized      time.Duration `json:"retention_normalized"`
+	RetentionEdges           time.Duration `json:"retention_edges"`
+	RetentionResourceHistory time.Duration `json:"retention_resource_history"`
+	RetentionInterval        time.Duration `json:"retention_interval"`
+
 	OutputDir          string        `json:"output_dir"`
 	OutputMaxFileBytes int64         `json:"output_max_file_bytes"`
 	OutputQueueSize    int           `json:"output_queue_size"`
@@ -87,6 +114,17 @@ func Defaults() Config {
 		HubbleDialTimeout:        DefaultDialTimeout,
 		K8sResyncPeriod:          DefaultK8sResyncPeriod,
 		IncludeConfigMapMetadata: false,
+		StorageMode:              DefaultStorageMode,
+		PostgresMaxConns:         DefaultPostgresMaxConns,
+		PostgresBatchSize:        DefaultPostgresBatchSize,
+		PostgresFlushInterval:    DefaultPostgresFlushInterval,
+		EnableProcessing:         true,
+		ProcessingInterval:       DefaultProcessingInterval,
+		RetentionRaw:             DefaultRetentionRaw,
+		RetentionNormalized:      DefaultRetentionNormalized,
+		RetentionEdges:           DefaultRetentionEdges,
+		RetentionResourceHistory: DefaultRetentionHistory,
+		RetentionInterval:        DefaultRetentionInterval,
 		OutputDir:                DefaultOutputDir,
 		OutputMaxFileBytes:       DefaultMaxFileBytes,
 		OutputQueueSize:          DefaultQueueSize,
@@ -163,6 +201,18 @@ func Load(args []string) (Config, error) {
 	fs.StringVar(&eventTypesCSV, "event-types", eventTypesCSV, "Optional comma-separated Hubble event type filter")
 	fs.DurationVar(&cfg.K8sResyncPeriod, "k8s-resync-period", cfg.K8sResyncPeriod, "Informer resync period")
 	fs.BoolVar(&cfg.IncludeConfigMapMetadata, "include-configmap-metadata", cfg.IncludeConfigMapMetadata, "Include ConfigMap metadata without ConfigMap data contents")
+	fs.StringVar(&cfg.StorageMode, "storage-mode", cfg.StorageMode, "Storage mode: file, postgres, or both")
+	fs.StringVar(&cfg.DatabaseURL, "database-url", cfg.DatabaseURL, "PostgreSQL connection DSN (required when storage-mode is postgres or both)")
+	fs.IntVar(&cfg.PostgresMaxConns, "pg-max-conns", cfg.PostgresMaxConns, "Maximum PostgreSQL connection pool size")
+	fs.IntVar(&cfg.PostgresBatchSize, "pg-batch-size", cfg.PostgresBatchSize, "Network event insert batch size for PostgreSQL")
+	fs.DurationVar(&cfg.PostgresFlushInterval, "pg-flush-interval", cfg.PostgresFlushInterval, "Batch flush interval for PostgreSQL network inserts")
+	fs.BoolVar(&cfg.EnableProcessing, "enable-processing", cfg.EnableProcessing, "Run Phase 3 normalization, identity resolution, aggregation, and retention when PostgreSQL is enabled")
+	fs.DurationVar(&cfg.ProcessingInterval, "processing-interval", cfg.ProcessingInterval, "Interval between incremental normalization/aggregation passes")
+	fs.DurationVar(&cfg.RetentionRaw, "retention-raw", cfg.RetentionRaw, "Retention duration for processed raw network_events")
+	fs.DurationVar(&cfg.RetentionNormalized, "retention-normalized", cfg.RetentionNormalized, "Retention duration for aggregated normalized_flows")
+	fs.DurationVar(&cfg.RetentionEdges, "retention-edges", cfg.RetentionEdges, "Retention duration for communication_edges")
+	fs.DurationVar(&cfg.RetentionResourceHistory, "retention-resource-history", cfg.RetentionResourceHistory, "Retention duration for resource_history")
+	fs.DurationVar(&cfg.RetentionInterval, "retention-interval", cfg.RetentionInterval, "Interval between bounded retention cleanup passes")
 	fs.StringVar(&cfg.OutputDir, "output-dir", cfg.OutputDir, "Directory for local JSONL and snapshot output")
 	fs.Int64Var(&cfg.OutputMaxFileBytes, "max-file-bytes", cfg.OutputMaxFileBytes, "Maximum bytes per JSONL file before single-file rotation")
 	fs.IntVar(&cfg.OutputQueueSize, "queue-size", cfg.OutputQueueSize, "Bounded output queue capacity")
@@ -227,8 +277,24 @@ func (c Config) Validate() error {
 	if c.HubbleDialTimeout <= 0 {
 		return errors.New("hubble_dial_timeout must be positive")
 	}
-	if strings.TrimSpace(c.OutputDir) == "" {
-		return errors.New("output_dir must not be empty")
+	switch strings.ToLower(strings.TrimSpace(c.StorageMode)) {
+	case StorageModeFile:
+		if strings.TrimSpace(c.OutputDir) == "" {
+			return errors.New("output_dir must not be empty when storage_mode is file")
+		}
+	case StorageModePostgres:
+		if strings.TrimSpace(c.DatabaseURL) == "" {
+			return errors.New("database_url must be set when storage_mode is postgres")
+		}
+	case StorageModeBoth:
+		if strings.TrimSpace(c.OutputDir) == "" {
+			return errors.New("output_dir must not be empty when storage_mode is both")
+		}
+		if strings.TrimSpace(c.DatabaseURL) == "" {
+			return errors.New("database_url must be set when storage_mode is both")
+		}
+	default:
+		return fmt.Errorf("invalid storage_mode %q: must be %q, %q, or %q", c.StorageMode, StorageModeFile, StorageModePostgres, StorageModeBoth)
 	}
 	if c.OutputMaxFileBytes <= 0 {
 		return errors.New("output_max_file_bytes must be positive")
@@ -456,12 +522,44 @@ func applyEnv(cfg *Config) error {
 	setStr("HUBBLE_TLS_CERT_FILE", &cfg.HubbleTLSCertFile)
 	setStr("HUBBLE_TLS_KEY_FILE", &cfg.HubbleTLSKeyFile)
 	setStr("OUTPUT_DIR", &cfg.OutputDir)
+	setStr("STORAGE_MODE", &cfg.StorageMode)
+	setStr("DATABASE_URL", &cfg.DatabaseURL)
 	setStr("LOG_LEVEL", &cfg.LogLevel)
 
 	if err := setBool("HUBBLE_INSECURE", &cfg.HubbleInsecure); err != nil {
 		return err
 	}
 	if err := setBool("INCLUDE_CONFIGMAP_METADATA", &cfg.IncludeConfigMapMetadata); err != nil {
+		return err
+	}
+	if err := setBool("ENABLE_PROCESSING", &cfg.EnableProcessing); err != nil {
+		return err
+	}
+	if err := setInt("PG_MAX_CONNS", &cfg.PostgresMaxConns); err != nil {
+		return err
+	}
+	if err := setInt("PG_BATCH_SIZE", &cfg.PostgresBatchSize); err != nil {
+		return err
+	}
+	if err := setDuration("PG_FLUSH_INTERVAL", &cfg.PostgresFlushInterval); err != nil {
+		return err
+	}
+	if err := setDuration("PROCESSING_INTERVAL", &cfg.ProcessingInterval); err != nil {
+		return err
+	}
+	if err := setDuration("RETENTION_RAW", &cfg.RetentionRaw); err != nil {
+		return err
+	}
+	if err := setDuration("RETENTION_NORMALIZED", &cfg.RetentionNormalized); err != nil {
+		return err
+	}
+	if err := setDuration("RETENTION_EDGES", &cfg.RetentionEdges); err != nil {
+		return err
+	}
+	if err := setDuration("RETENTION_RESOURCE_HISTORY", &cfg.RetentionResourceHistory); err != nil {
+		return err
+	}
+	if err := setDuration("RETENTION_INTERVAL", &cfg.RetentionInterval); err != nil {
 		return err
 	}
 	if err := setDuration("HUBBLE_BACKOFF_INITIAL", &cfg.HubbleBackoffInit); err != nil {

@@ -1,0 +1,669 @@
+package processor
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"sync/atomic"
+	"time"
+
+	"github.com/kube-hardening/collector/internal/aggregation"
+	"github.com/kube-hardening/collector/internal/identity"
+	"github.com/kube-hardening/collector/internal/normalization"
+	"github.com/kube-hardening/collector/internal/storage/postgres"
+)
+
+// RetentionPolicy configures bounded cleanup windows for each historical table.
+// Current Kubernetes resource inventory (resources table) is NEVER deleted by retention.
+type RetentionPolicy struct {
+	RawNetworkEvents   time.Duration
+	NormalizedFlows    time.Duration
+	CommunicationEdges time.Duration
+	ResourceHistory    time.Duration
+	DeleteBatchLimit   int
+}
+
+// DefaultRetentionPolicy returns the Phase 3 recommended retention defaults.
+func DefaultRetentionPolicy() RetentionPolicy {
+	return RetentionPolicy{
+		RawNetworkEvents:   7 * 24 * time.Hour,
+		NormalizedFlows:    7 * 24 * time.Hour,
+		CommunicationEdges: 30 * 24 * time.Hour,
+		ResourceHistory:    30 * 24 * time.Hour,
+		DeleteBatchLimit:   2000,
+	}
+}
+
+// Options configures the incremental normalization, identity resolution,
+// communication aggregation, and retention engine.
+type Options struct {
+	ClusterID          string
+	ProcessInterval    time.Duration
+	ReconcileInterval  time.Duration
+	RetentionInterval  time.Duration
+	NormalizeBatchSize int
+	AggregateBatchSize int
+	AggregationWindow  time.Duration
+	Retention          RetentionPolicy
+	Logger             *slog.Logger
+}
+
+// EngineStats tracks runtime processing throughput and latency metrics.
+type EngineStats struct {
+	FlowsNormalized     uint64
+	FlowsAggregated     uint64
+	IdentitiesResolved  uint64
+	RetentionRuns       uint64
+	ProcessingErrors    uint64
+	LastCycleDurationMs int64
+}
+
+// RetentionResult reports how many rows were pruned and whether any processing gaps were observed.
+type RetentionResult struct {
+	RawDeleted             int64
+	NormalizedDeleted      int64
+	EdgesDeleted           int64
+	ResourceHistoryDeleted int64
+	UnprocessedRawGaps     int64
+	UnaggregatedFlowGaps   int64
+}
+
+// Engine runs incremental, restart-safe normalization, identity resolution,
+// communication aggregation, and bounded data retention against PostgreSQL.
+type Engine struct {
+	store    *postgres.Store
+	resolver *identity.Resolver
+	opts     Options
+	logger   *slog.Logger
+
+	flowsNormalized    atomic.Uint64
+	flowsAggregated    atomic.Uint64
+	identitiesResolved atomic.Uint64
+	retentionRuns      atomic.Uint64
+	processingErrors   atomic.Uint64
+	lastCycleMs        atomic.Int64
+}
+
+// NewEngine constructs a PostgreSQL-backed processing engine.
+func NewEngine(store *postgres.Store, opts Options) *Engine {
+	if opts.ProcessInterval <= 0 {
+		opts.ProcessInterval = 2 * time.Second
+	}
+	if opts.ReconcileInterval <= 0 {
+		opts.ReconcileInterval = 15 * time.Second
+	}
+	if opts.RetentionInterval <= 0 {
+		opts.RetentionInterval = 1 * time.Hour
+	}
+	if opts.NormalizeBatchSize <= 0 {
+		opts.NormalizeBatchSize = 250
+	}
+	if opts.AggregateBatchSize <= 0 {
+		opts.AggregateBatchSize = 500
+	}
+	if opts.AggregationWindow <= 0 {
+		opts.AggregationWindow = aggregation.DefaultWindowSize
+	}
+	if opts.Retention.DeleteBatchLimit <= 0 {
+		opts.Retention.DeleteBatchLimit = 2000
+	}
+	if opts.Logger == nil {
+		opts.Logger = slog.Default()
+	}
+
+	return &Engine{
+		store:    store,
+		resolver: identity.NewResolver(identity.NewPostgresLookup(store)),
+		opts:     opts,
+		logger:   opts.Logger,
+	}
+}
+
+// Run executes continuous processing cycles until ctx is canceled, performing one
+// final drain cycle during graceful shutdown so recently ingested data is processed.
+func (e *Engine) Run(ctx context.Context) error {
+	processTicker := time.NewTicker(e.opts.ProcessInterval)
+	reconcileTicker := time.NewTicker(e.opts.ReconcileInterval)
+	retentionTicker := time.NewTicker(e.opts.RetentionInterval)
+	defer processTicker.Stop()
+	defer reconcileTicker.Stop()
+	defer retentionTicker.Stop()
+
+	e.logger.Info("starting Phase 3 processing engine",
+		"cluster_id", e.opts.ClusterID,
+		"process_interval", e.opts.ProcessInterval.String(),
+		"reconcile_interval", e.opts.ReconcileInterval.String(),
+		"retention_interval", e.opts.RetentionInterval.String(),
+	)
+
+	// Run an initial catch-up pass right away on startup (restart-safe).
+	e.runProcessCycle(ctx)
+
+	for {
+		select {
+		case <-ctx.Done():
+			drainCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			e.runProcessCycle(drainCtx)
+			cancel()
+			return nil
+		case <-processTicker.C:
+			e.runProcessCycle(ctx)
+		case <-reconcileTicker.C:
+			if resolved, err := e.ReconcileUnresolved(ctx); err != nil && ctx.Err() == nil {
+				e.processingErrors.Add(1)
+				e.logger.Warn("identity reconciliation error", "error", err)
+			} else if resolved > 0 {
+				e.logger.Info("reconciled previously unresolved flow identities", "reconciled", resolved)
+			}
+		case <-retentionTicker.C:
+			if res, err := e.RunRetention(ctx); err != nil && ctx.Err() == nil {
+				e.processingErrors.Add(1)
+				e.logger.Warn("retention cleanup error", "error", err)
+			} else if res.RawDeleted+res.NormalizedDeleted+res.EdgesDeleted+res.ResourceHistoryDeleted > 0 {
+				e.logger.Info("completed retention cleanup",
+					"raw_deleted", res.RawDeleted,
+					"normalized_deleted", res.NormalizedDeleted,
+					"edges_deleted", res.EdgesDeleted,
+					"history_deleted", res.ResourceHistoryDeleted,
+				)
+			}
+		}
+	}
+}
+
+func (e *Engine) runProcessCycle(ctx context.Context) {
+	start := time.Now()
+	// Drain up to a few batches per cycle to keep latency low without starving shutdown.
+	for i := 0; i < 4; i++ {
+		if ctx.Err() != nil {
+			return
+		}
+		n, err := e.NormalizeBatch(ctx)
+		if err != nil {
+			if ctx.Err() == nil {
+				e.processingErrors.Add(1)
+				e.logger.Warn("normalization batch failed", "error", err)
+			}
+			break
+		}
+		if n < e.opts.NormalizeBatchSize {
+			break
+		}
+	}
+	for i := 0; i < 4; i++ {
+		if ctx.Err() != nil {
+			return
+		}
+		n, err := e.AggregateBatch(ctx)
+		if err != nil {
+			if ctx.Err() == nil {
+				e.processingErrors.Add(1)
+				e.logger.Warn("aggregation batch failed", "error", err)
+			}
+			break
+		}
+		if n < e.opts.AggregateBatchSize {
+			break
+		}
+	}
+	e.lastCycleMs.Store(time.Since(start).Milliseconds())
+}
+
+// NormalizeBatch pulls unnormalized raw flow rows, normalizes and resolves
+// identities, inserts into normalized_flows (ON CONFLICT DO NOTHING), and
+// advances the normalized_at watermark inside a single transaction.
+func (e *Engine) NormalizeBatch(ctx context.Context) (int, error) {
+	rows, err := e.store.Pool().Query(ctx, `
+		SELECT id, cluster_id, observed_at, collected_at, original_event
+		FROM network_events
+		WHERE cluster_id = $1
+		  AND event_kind = 'flow'
+		  AND normalized_at IS NULL
+		ORDER BY id ASC
+		LIMIT $2
+	`, e.opts.ClusterID, e.opts.NormalizeBatchSize)
+	if err != nil {
+		return 0, fmt.Errorf("select unnormalized network_events: %w", err)
+	}
+
+	type rawRow struct {
+		id          int64
+		clusterID   string
+		observedAt  *time.Time
+		collectedAt time.Time
+		rawJSON     []byte
+	}
+	var pending []rawRow
+	for rows.Next() {
+		var r rawRow
+		if scanErr := rows.Scan(&r.id, &r.clusterID, &r.observedAt, &r.collectedAt, &r.rawJSON); scanErr != nil {
+			rows.Close()
+			return 0, fmt.Errorf("scan unnormalized network_event: %w", scanErr)
+		}
+		pending = append(pending, r)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	if len(pending) == 0 {
+		return 0, nil
+	}
+
+	normalized := make([]normalization.NormalizedFlow, 0, len(pending))
+	processedIDs := make([]int64, 0, len(pending))
+
+	for _, r := range pending {
+		nf, normErr := normalization.NormalizeFlow(r.id, r.clusterID, r.observedAt, r.collectedAt, r.rawJSON)
+		if normErr != nil {
+			e.logger.Warn("skipping malformed flow during normalization", "network_event_id", r.id, "error", normErr)
+			processedIDs = append(processedIDs, r.id)
+			continue
+		}
+		if resErr := e.resolver.ResolveFlow(ctx, &nf); resErr != nil {
+			return 0, fmt.Errorf("resolve identities for network_event %d: %w", r.id, resErr)
+		}
+		normalized = append(normalized, nf)
+		processedIDs = append(processedIDs, r.id)
+	}
+
+	tx, err := e.store.Pool().Begin(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("begin normalize tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	for _, nf := range normalized {
+		srcDNS := marshalStringSlice(nf.Source.DNSNames)
+		dstDNS := marshalStringSlice(nf.Destination.DNSNames)
+		var tcpFlagsJSON any
+		if len(nf.TCPFlags) > 0 {
+			if b, mErr := json.Marshal(nf.TCPFlags); mErr == nil {
+				tcpFlagsJSON = string(b)
+			}
+		}
+
+		_, err = tx.Exec(ctx, `
+			INSERT INTO normalized_flows (
+				network_event_id, cluster_id, observed_at, collected_at,
+				src_ip, dst_ip, ip_version,
+				src_endpoint_type, dst_endpoint_type,
+				src_namespace, dst_namespace,
+				src_pod_name, dst_pod_name,
+				src_pod_uid, dst_pod_uid,
+				src_workload_id, dst_workload_id,
+				src_workload_kind, src_workload_name,
+				dst_workload_kind, dst_workload_name,
+				src_endpoint_key, dst_endpoint_key,
+				src_identity_status, dst_identity_status,
+				src_cilium_identity, dst_cilium_identity,
+				src_dns_names, dst_dns_names,
+				protocol, src_port, dst_port, tcp_flags,
+				verdict, drop_reason, traffic_direction, observation_point, reply_status
+			) VALUES (
+				$1, $2, $3, $4,
+				$5, $6, $7,
+				$8, $9,
+				$10, $11,
+				$12, $13,
+				$14, $15,
+				$16, $17,
+				$18, $19,
+				$20, $21,
+				$22, $23,
+				$24, $25,
+				$26, $27,
+				$28::jsonb, $29::jsonb,
+				$30, $31, $32, $33::jsonb,
+				$34, $35, $36, $37, $38
+			)
+			ON CONFLICT (network_event_id) DO NOTHING
+		`, nf.NetworkEventID, nf.ClusterID, nf.ObservedAt, nf.CollectedAt,
+			nf.Source.IP, nf.Destination.IP, nf.IPVersion,
+			nf.Source.EndpointType, nf.Destination.EndpointType,
+			nf.Source.Namespace, nf.Destination.Namespace,
+			nf.Source.PodName, nf.Destination.PodName,
+			nf.Source.PodUID, nf.Destination.PodUID,
+			nf.Source.WorkloadID, nf.Destination.WorkloadID,
+			nf.Source.WorkloadKind, nf.Source.WorkloadName,
+			nf.Destination.WorkloadKind, nf.Destination.WorkloadName,
+			nf.Source.EndpointKey, nf.Destination.EndpointKey,
+			nf.Source.IdentityStatus, nf.Destination.IdentityStatus,
+			nf.Source.CiliumIdentity, nf.Destination.CiliumIdentity,
+			srcDNS, dstDNS,
+			nf.Protocol, nf.SrcPort, nf.DstPort, tcpFlagsJSON,
+			nf.Verdict, nf.DropReason, nf.TrafficDirection, nf.ObservationPoint, nf.ReplyStatus)
+		if err != nil {
+			return 0, fmt.Errorf("insert normalized_flow for event %d: %w", nf.NetworkEventID, err)
+		}
+	}
+
+	if _, err := tx.Exec(ctx, `UPDATE network_events SET normalized_at = NOW() WHERE id = ANY($1)`, processedIDs); err != nil {
+		return 0, fmt.Errorf("mark network_events normalized: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return 0, fmt.Errorf("commit normalize tx: %w", err)
+	}
+
+	e.flowsNormalized.Add(uint64(len(normalized)))
+	return len(pending), nil
+}
+
+// ReconcileUnresolved retries identity resolution for previously unresolved flows
+// (for example, network observations that arrived before Kubernetes Pod metadata synced).
+func (e *Engine) ReconcileUnresolved(ctx context.Context) (int, error) {
+	rows, err := e.store.Pool().Query(ctx, `
+		SELECT id, network_event_id, cluster_id, observed_at, collected_at,
+		       src_ip, dst_ip, src_endpoint_type, dst_endpoint_type,
+		       src_namespace, dst_namespace, src_pod_name, dst_pod_name,
+		       src_endpoint_key, dst_endpoint_key, src_identity_status, dst_identity_status
+		FROM normalized_flows
+		WHERE cluster_id = $1
+		  AND (src_identity_status = 'unresolved' OR dst_identity_status = 'unresolved')
+		ORDER BY observed_at DESC
+		LIMIT $2
+	`, e.opts.ClusterID, e.opts.NormalizeBatchSize)
+	if err != nil {
+		return 0, err
+	}
+
+	type pendingRec struct {
+		id int64
+		nf normalization.NormalizedFlow
+	}
+	var items []pendingRec
+	for rows.Next() {
+		var p pendingRec
+		if scanErr := rows.Scan(
+			&p.id, &p.nf.NetworkEventID, &p.nf.ClusterID, &p.nf.ObservedAt, &p.nf.CollectedAt,
+			&p.nf.Source.IP, &p.nf.Destination.IP, &p.nf.Source.EndpointType, &p.nf.Destination.EndpointType,
+			&p.nf.Source.Namespace, &p.nf.Destination.Namespace, &p.nf.Source.PodName, &p.nf.Destination.PodName,
+			&p.nf.Source.EndpointKey, &p.nf.Destination.EndpointKey, &p.nf.Source.IdentityStatus, &p.nf.Destination.IdentityStatus,
+		); scanErr != nil {
+			rows.Close()
+			return 0, scanErr
+		}
+		items = append(items, p)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+
+	reconciled := 0
+	for _, item := range items {
+		oldSrc := item.nf.Source.IdentityStatus
+		oldDst := item.nf.Destination.IdentityStatus
+		if err := e.resolver.ResolveFlow(ctx, &item.nf); err != nil {
+			return reconciled, err
+		}
+		if item.nf.Source.IdentityStatus == oldSrc && item.nf.Destination.IdentityStatus == oldDst {
+			continue
+		}
+		_, err := e.store.Pool().Exec(ctx, `
+			UPDATE normalized_flows
+			SET src_endpoint_type = $2, dst_endpoint_type = $3,
+			    src_namespace = $4, dst_namespace = $5,
+			    src_pod_name = $6, dst_pod_name = $7,
+			    src_pod_uid = $8, dst_pod_uid = $9,
+			    src_workload_id = $10, dst_workload_id = $11,
+			    src_workload_kind = $12, src_workload_name = $13,
+			    dst_workload_kind = $14, dst_workload_name = $15,
+			    src_endpoint_key = $16, dst_endpoint_key = $17,
+			    src_identity_status = $18, dst_identity_status = $19
+			WHERE id = $1
+		`, item.id,
+			item.nf.Source.EndpointType, item.nf.Destination.EndpointType,
+			item.nf.Source.Namespace, item.nf.Destination.Namespace,
+			item.nf.Source.PodName, item.nf.Destination.PodName,
+			item.nf.Source.PodUID, item.nf.Destination.PodUID,
+			item.nf.Source.WorkloadID, item.nf.Destination.WorkloadID,
+			item.nf.Source.WorkloadKind, item.nf.Source.WorkloadName,
+			item.nf.Destination.WorkloadKind, item.nf.Destination.WorkloadName,
+			item.nf.Source.EndpointKey, item.nf.Destination.EndpointKey,
+			item.nf.Source.IdentityStatus, item.nf.Destination.IdentityStatus)
+		if err != nil {
+			return reconciled, err
+		}
+		reconciled++
+		e.identitiesResolved.Add(1)
+	}
+	return reconciled, nil
+}
+
+// AggregateBatch aggregates unaggregated normalized_flows into communication_edges
+// atomically with marking normalized_flows.aggregated_at so restarts never double-count.
+func (e *Engine) AggregateBatch(ctx context.Context) (int, error) {
+	rows, err := e.store.Pool().Query(ctx, `
+		SELECT id, network_event_id, cluster_id, observed_at, collected_at,
+		       src_endpoint_key, dst_endpoint_key,
+		       src_endpoint_type, dst_endpoint_type,
+		       src_namespace, dst_namespace,
+		       src_workload_kind, src_workload_name,
+		       dst_workload_kind, dst_workload_name,
+		       src_workload_id, dst_workload_id,
+		       dst_dns_names, protocol, dst_port,
+		       verdict, drop_reason, traffic_direction, reply_status
+		FROM normalized_flows
+		WHERE cluster_id = $1
+		  AND aggregated_at IS NULL
+		ORDER BY id ASC
+		LIMIT $2
+	`, e.opts.ClusterID, e.opts.AggregateBatchSize)
+	if err != nil {
+		return 0, fmt.Errorf("select unaggregated normalized_flows: %w", err)
+	}
+
+	var (
+		flowIDs []int64
+		flows   []normalization.NormalizedFlow
+	)
+	for rows.Next() {
+		var (
+			id     int64
+			nf     normalization.NormalizedFlow
+			dnsRaw []byte
+		)
+		if scanErr := rows.Scan(
+			&id, &nf.NetworkEventID, &nf.ClusterID, &nf.ObservedAt, &nf.CollectedAt,
+			&nf.Source.EndpointKey, &nf.Destination.EndpointKey,
+			&nf.Source.EndpointType, &nf.Destination.EndpointType,
+			&nf.Source.Namespace, &nf.Destination.Namespace,
+			&nf.Source.WorkloadKind, &nf.Source.WorkloadName,
+			&nf.Destination.WorkloadKind, &nf.Destination.WorkloadName,
+			&nf.Source.WorkloadID, &nf.Destination.WorkloadID,
+			&dnsRaw, &nf.Protocol, &nf.DstPort,
+			&nf.Verdict, &nf.DropReason, &nf.TrafficDirection, &nf.ReplyStatus,
+		); scanErr != nil {
+			rows.Close()
+			return 0, fmt.Errorf("scan normalized_flow: %w", scanErr)
+		}
+		if len(dnsRaw) > 0 {
+			_ = json.Unmarshal(dnsRaw, &nf.Destination.DNSNames)
+		}
+		flowIDs = append(flowIDs, id)
+		flows = append(flows, nf)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	if len(flows) == 0 {
+		return 0, nil
+	}
+
+	edges := aggregation.AggregateFlows(flows, e.opts.AggregationWindow)
+
+	tx, err := e.store.Pool().Begin(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("begin aggregate tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if err := aggregation.UpsertEdgesTx(ctx, tx, edges); err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE normalized_flows SET aggregated_at = NOW() WHERE id = ANY($1)`, flowIDs); err != nil {
+		return 0, fmt.Errorf("mark normalized_flows aggregated: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return 0, fmt.Errorf("commit aggregate tx: %w", err)
+	}
+
+	e.flowsAggregated.Add(uint64(len(flows)))
+	return len(flows), nil
+}
+
+// RunRetention performs bounded retention cleanup on historical tables while:
+//   - NEVER deleting current inventory records in resources.
+//   - Avoiding silent deletion of unprocessed observations (recording retention_gap
+//     in collection_health if backlog rows exceed retention).
+func (e *Engine) RunRetention(ctx context.Context) (RetentionResult, error) {
+	var res RetentionResult
+	now := time.Now().UTC()
+	limit := e.opts.Retention.DeleteBatchLimit
+
+	if e.opts.Retention.RawNetworkEvents > 0 {
+		cutoff := now.Add(-e.opts.Retention.RawNetworkEvents)
+		// Check for any unprocessed raw flows older than cutoff before deleting processed ones.
+		_ = e.store.Pool().QueryRow(ctx, `
+			SELECT COUNT(*) FROM network_events
+			WHERE cluster_id = $1 AND collected_at < $2 AND event_kind = 'flow' AND normalized_at IS NULL
+		`, e.opts.ClusterID, cutoff).Scan(&res.UnprocessedRawGaps)
+
+		tag, err := e.store.Pool().Exec(ctx, `
+			WITH victims AS (
+				SELECT id FROM network_events
+				WHERE cluster_id = $1
+				  AND collected_at < $2
+				  AND (normalized_at IS NOT NULL OR event_kind <> 'flow')
+				ORDER BY id ASC
+				LIMIT $3
+			)
+			DELETE FROM network_events WHERE id IN (SELECT id FROM victims)
+		`, e.opts.ClusterID, cutoff, limit)
+		if err != nil {
+			return res, fmt.Errorf("retention network_events: %w", err)
+		}
+		res.RawDeleted = tag.RowsAffected()
+	}
+
+	if e.opts.Retention.NormalizedFlows > 0 {
+		cutoff := now.Add(-e.opts.Retention.NormalizedFlows)
+		_ = e.store.Pool().QueryRow(ctx, `
+			SELECT COUNT(*) FROM normalized_flows
+			WHERE cluster_id = $1 AND observed_at < $2 AND aggregated_at IS NULL
+		`, e.opts.ClusterID, cutoff).Scan(&res.UnaggregatedFlowGaps)
+
+		tag, err := e.store.Pool().Exec(ctx, `
+			WITH victims AS (
+				SELECT id FROM normalized_flows
+				WHERE cluster_id = $1
+				  AND observed_at < $2
+				  AND aggregated_at IS NOT NULL
+				ORDER BY id ASC
+				LIMIT $3
+			)
+			DELETE FROM normalized_flows WHERE id IN (SELECT id FROM victims)
+		`, e.opts.ClusterID, cutoff, limit)
+		if err != nil {
+			return res, fmt.Errorf("retention normalized_flows: %w", err)
+		}
+		res.NormalizedDeleted = tag.RowsAffected()
+	}
+
+	if e.opts.Retention.CommunicationEdges > 0 {
+		cutoff := now.Add(-e.opts.Retention.CommunicationEdges)
+		tag, err := e.store.Pool().Exec(ctx, `
+			WITH victims AS (
+				SELECT id FROM communication_edges
+				WHERE cluster_id = $1 AND window_end < $2
+				ORDER BY id ASC
+				LIMIT $3
+			)
+			DELETE FROM communication_edges WHERE id IN (SELECT id FROM victims)
+		`, e.opts.ClusterID, cutoff, limit)
+		if err != nil {
+			return res, fmt.Errorf("retention communication_edges: %w", err)
+		}
+		res.EdgesDeleted = tag.RowsAffected()
+	}
+
+	if e.opts.Retention.ResourceHistory > 0 {
+		cutoff := now.Add(-e.opts.Retention.ResourceHistory)
+		tag, err := e.store.Pool().Exec(ctx, `
+			WITH victims AS (
+				SELECT id FROM resource_history
+				WHERE cluster_id = $1 AND collected_at < $2
+				ORDER BY id ASC
+				LIMIT $3
+			)
+			DELETE FROM resource_history WHERE id IN (SELECT id FROM victims)
+		`, e.opts.ClusterID, cutoff, limit)
+		if err != nil {
+			return res, fmt.Errorf("retention resource_history: %w", err)
+		}
+		res.ResourceHistoryDeleted = tag.RowsAffected()
+	}
+
+	if res.UnprocessedRawGaps > 0 || res.UnaggregatedFlowGaps > 0 {
+		_ = e.store.RecordHealth(ctx, postgres.HealthRecord{
+			ClusterID: e.opts.ClusterID,
+			Component: "retention",
+			EventType: "retention_gap",
+			Severity:  "warn",
+			Count:     res.UnprocessedRawGaps + res.UnaggregatedFlowGaps,
+			Message:   "Skipped deleting aged observations that have not completed dependent processing",
+			Details: map[string]any{
+				"unprocessed_raw_flows":   res.UnprocessedRawGaps,
+				"unaggregated_norm_flows": res.UnaggregatedFlowGaps,
+			},
+		})
+	}
+
+	totalDeleted := res.RawDeleted + res.NormalizedDeleted + res.EdgesDeleted + res.ResourceHistoryDeleted
+	if totalDeleted > 0 {
+		_ = e.store.RecordHealth(ctx, postgres.HealthRecord{
+			ClusterID: e.opts.ClusterID,
+			Component: "retention",
+			EventType: "retention_deleted",
+			Severity:  "info",
+			Count:     totalDeleted,
+			Message:   "Completed bounded historical data retention cleanup",
+			Details: map[string]any{
+				"raw_deleted":              res.RawDeleted,
+				"normalized_deleted":       res.NormalizedDeleted,
+				"edges_deleted":            res.EdgesDeleted,
+				"resource_history_deleted": res.ResourceHistoryDeleted,
+			},
+		})
+	}
+
+	e.retentionRuns.Add(1)
+	return res, nil
+}
+
+// Stats returns current processing engine counters.
+func (e *Engine) Stats() EngineStats {
+	return EngineStats{
+		FlowsNormalized:     e.flowsNormalized.Load(),
+		FlowsAggregated:     e.flowsAggregated.Load(),
+		IdentitiesResolved:  e.identitiesResolved.Load(),
+		RetentionRuns:       e.retentionRuns.Load(),
+		ProcessingErrors:    e.processingErrors.Load(),
+		LastCycleDurationMs: e.lastCycleMs.Load(),
+	}
+}
+
+func marshalStringSlice(items []string) string {
+	if len(items) == 0 {
+		return "[]"
+	}
+	b, err := json.Marshal(items)
+	if err != nil {
+		return "[]"
+	}
+	return string(b)
+}
