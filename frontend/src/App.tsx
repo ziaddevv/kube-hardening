@@ -8,6 +8,8 @@ import { NetworkGraphPage } from './pages/NetworkGraph/NetworkGraphPage';
 import { WorkloadsPage } from './pages/Workloads/WorkloadsPage';
 import { NetworkFlowsPage } from './pages/NetworkFlows/NetworkFlowsPage';
 import { PoliciesPage } from './pages/Policies/PoliciesPage';
+import { RecommendationsPage } from './pages/Recommendations/RecommendationsPage';
+import { DriftPage } from './pages/Drift/DriftPage';
 import { SystemHealthPage } from './pages/SystemHealth/SystemHealthPage';
 
 const queryClient = new QueryClient({
@@ -31,6 +33,8 @@ export const App: React.FC = () => (
             <Route path="/workloads" element={<WorkloadsPage />} />
             <Route path="/flows" element={<NetworkFlowsPage />} />
             <Route path="/policies" element={<PoliciesPage />} />
+            <Route path="/recommendations" element={<RecommendationsPage />} />
+            <Route path="/drift" element={<DriftPage />} />
             <Route path="/health" element={<SystemHealthPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>

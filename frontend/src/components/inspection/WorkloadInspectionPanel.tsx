@@ -11,6 +11,7 @@ import {
   History,
   Network,
   Shield,
+  Sparkles,
   X,
 } from 'lucide-react';
 import {
@@ -34,8 +35,9 @@ import {
 import { Badge, Button, EmptyState, ErrorState, KeyValueGrid, LoadingState, NoticeBanner } from '../ui/Primitives';
 import { CodeViewer } from '../ui/CodeViewer';
 import { ConfigurationHistoryView } from './ConfigurationHistoryView';
+import { WorkloadHardeningTab } from './WorkloadHardeningTab';
 
-export type WorkloadTab = 'overview' | 'communication' | 'configuration' | 'history' | 'flows' | 'policies' | 'context';
+export type WorkloadTab = 'overview' | 'communication' | 'configuration' | 'history' | 'flows' | 'policies' | 'context' | 'hardening';
 
 interface WorkloadInspectionPanelProps {
   workloadId: string;
@@ -55,6 +57,7 @@ const TABS: Array<{ id: WorkloadTab; label: string; icon: React.FC<{ className?:
   { id: 'flows', label: 'Flows', icon: Activity },
   { id: 'policies', label: 'Policies', icon: Shield },
   { id: 'context', label: 'Security Context', icon: FileJson },
+  { id: 'hardening', label: 'Hardening', icon: Sparkles },
 ];
 
 export const WorkloadInspectionPanel: React.FC<WorkloadInspectionPanelProps> = ({
@@ -660,6 +663,17 @@ export const WorkloadInspectionPanel: React.FC<WorkloadInspectionPanelProps> = (
               </>
             )}
           </div>
+        )}
+
+        {/* 8. AI SECURITY HARDENING TAB (Phase 6 — Advisory Only) */}
+        {activeTab === 'hardening' && wl && (
+          <WorkloadHardeningTab
+            clusterId={wl.cluster_id}
+            workloadId={wl.id}
+            workloadName={wl.name}
+            workloadNamespace={wl.namespace}
+            timeRange={timeRange}
+          />
         )}
       </div>
     </aside>

@@ -7,6 +7,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  GitBranch,
   HeartPulse,
   LayoutDashboard,
   Moon,
@@ -15,6 +16,7 @@ import {
   Play,
   RefreshCw,
   Shield,
+  Sparkles,
   Sun,
 } from 'lucide-react';
 import { useDashboard } from '../../context/DashboardContext';
@@ -30,6 +32,8 @@ const NAV_ITEMS = [
   { to: '/workloads', label: 'Workloads', icon: Box, end: false },
   { to: '/flows', label: 'Network Flows', icon: Activity, end: false },
   { to: '/policies', label: 'Policies', icon: Shield, end: false },
+  { to: '/recommendations', label: 'AI Recommendations', icon: Sparkles, end: false },
+  { to: '/drift', label: 'Drift Detection', icon: GitBranch, end: false },
   { to: '/health', label: 'System Health', icon: HeartPulse, end: false },
 ] as const;
 
@@ -153,8 +157,8 @@ export const AppShell: React.FC = () => {
             </div>
             {!sidebarCollapsed && (
               <div className="min-w-0">
-                <div className="truncate text-xs font-bold tracking-tight text-fg">KubeHardening</div>
-                <div className="truncate text-[10px] text-fg-muted">Read-Only Observatory</div>
+                <div className="truncate text-xs font-bold tracking-tight text-fg">Argus</div>
+                <div className="truncate text-[10px] text-fg-muted">Security Hardening</div>
               </div>
             )}
           </div>
@@ -195,10 +199,10 @@ export const AppShell: React.FC = () => {
           <div className="border-t border-border p-3 text-[11px] text-fg-muted space-y-1">
             <div className="flex items-center justify-between">
               <span>Mode</span>
-              <Badge tone="sky">Read-Only API</Badge>
+              <Badge tone="sky">Advisory Only</Badge>
             </div>
             <div className="text-[10px] leading-snug opacity-80">
-              Observed Hubble telemetry only. Policy generation &amp; enforcement are not enabled in Phase 5.
+              AI recommendations require human review. Automated Kubernetes enforcement is disabled.
             </div>
           </div>
         )}
