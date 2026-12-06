@@ -67,6 +67,7 @@ type Retriever struct {
 	discoveredKeys  []string
 	skippedOptional []string
 	watched         []watchedResource
+	resyncTrigger   chan struct{}
 
 	snapshotEvents atomic.Uint64
 	addedEvents    atomic.Uint64
@@ -115,13 +116,26 @@ func NewRetriever(
 	}
 
 	return &Retriever{
-		opts:      opts,
-		dynClient: dynClient,
-		disco:     disco,
-		sink:      sink,
-		logger:    opts.Logger,
-		nsFilter:  nsFilter,
+		opts:          opts,
+		dynClient:     dynClient,
+		disco:         disco,
+		sink:          sink,
+		logger:        opts.Logger,
+		nsFilter:      nsFilter,
+		resyncTrigger: make(chan struct{}, 1),
 	}, nil
+}
+
+// TriggerResync requests an immediate fresh ResourceSnapshot write from the
+// synchronized informer cache (for example, after a transient DB outage).
+func (r *Retriever) TriggerResync() {
+	if !r.isSynced() {
+		return
+	}
+	select {
+	case r.resyncTrigger <- struct{}{}:
+	default:
+	}
 }
 
 // Run discovers resources, synchronizes informer caches, publishes the initial
@@ -303,6 +317,12 @@ func (r *Retriever) Run(ctx context.Context) error {
 					}
 				}
 				debounceTimer.Reset(r.opts.SnapshotDebounce)
+			}
+
+		case <-r.resyncTrigger:
+			r.logger.Info("executing requested Kubernetes inventory snapshot resync")
+			if err := r.writeCurrentSnapshot(ctx); err != nil && ctx.Err() == nil {
+				r.logger.Error("failed writing resynced resource snapshot", "error", err)
 			}
 
 		case <-timerCh:
