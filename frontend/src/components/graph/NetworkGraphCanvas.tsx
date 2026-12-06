@@ -308,8 +308,16 @@ export const NetworkGraphCanvas = React.forwardRef<NetworkGraphCanvasHandle, Net
       ensureDagreRegistered();
       if (!containerRef.current) return;
 
+      const canRenderCanvas = (() => {
+        try {
+          return Boolean(document.createElement('canvas').getContext?.('2d'));
+        } catch {
+          return false;
+        }
+      })();
+
       const cy = cytoscape({
-        container: containerRef.current,
+        ...(canRenderCanvas ? { container: containerRef.current } : { headless: true }),
         elements: [],
         style: buildStylesheet(theme),
         minZoom: 0.2,
