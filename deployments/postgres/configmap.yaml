@@ -1,0 +1,35 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-init-scripts
+  namespace: kube-hardening
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/part-of: kube-hardening
+data:
+  01-init-app-user.sh: |
+    #!/bin/sh
+    set -eu
+
+    # Create dedicated least-privilege application role (no SUPERUSER, CREATEDB, CREATEROLE, or REPLICATION).
+    psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "postgres" <<-EOSQL
+      DO \$\$
+      BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${APP_DB_USER}') THEN
+          EXECUTE format(
+            'CREATE ROLE %I LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION',
+            '${APP_DB_USER}',
+            '${APP_DB_PASSWORD}'
+          );
+        END IF;
+      END
+      \$\$;
+
+      ALTER DATABASE "${POSTGRES_DB}" OWNER TO "${APP_DB_USER}";
+    EOSQL
+
+    psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<-EOSQL
+      ALTER SCHEMA public OWNER TO "${APP_DB_USER}";
+      GRANT CONNECT ON DATABASE "${POSTGRES_DB}" TO "${APP_DB_USER}";
+      GRANT USAGE, CREATE ON SCHEMA public TO "${APP_DB_USER}";
+    EOSQL

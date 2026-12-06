@@ -1,0 +1,22 @@
+# Restrict network access to PostgreSQL to pods within the kube-hardening namespace.
+# Local development access continues to work via kubectl port-forward (loopback inside pod).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: postgres-allow-kube-hardening
+  namespace: kube-hardening
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/part-of: kube-hardening
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: postgres
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector: {}
+      ports:
+        - protocol: TCP
+          port: 5432
