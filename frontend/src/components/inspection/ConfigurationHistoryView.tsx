@@ -3,7 +3,8 @@ import yaml from 'js-yaml';
 import { GitCompare, History } from 'lucide-react';
 import { useResourceHistory } from '../../hooks/useApi';
 import { formatTimestamp } from '../../utils/format';
-import { Badge, Button, CodeViewer, EmptyState, ErrorState, LoadingState, NoticeBanner } from '../ui/Primitives';
+import { Badge, Button, EmptyState, ErrorState, LoadingState, NoticeBanner } from '../ui/Primitives';
+import { CodeViewer } from '../ui/CodeViewer';
 import { DiffViewer } from '../ui/DiffViewer';
 
 function serializeSpec(spec: unknown, fmt: 'yaml' | 'json'): string {

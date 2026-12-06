@@ -78,7 +78,7 @@ export function formatEndpointLabel(endpointKey: string): string {
 export function resolutionLabel(resolution: string | undefined): {
   label: string;
   description: string;
-  tone: 'emerald' | 'amber' | 'slate';
+  tone: 'emerald' | 'amber' | 'neutral';
 } {
   switch (resolution) {
     case 'exact_flows':
@@ -103,7 +103,7 @@ export function resolutionLabel(resolution: string | undefined): {
       return {
         label: resolution || 'Unknown resolution',
         description: 'Observation resolution metadata.',
-        tone: 'slate',
+        tone: 'neutral',
       };
   }
 }
