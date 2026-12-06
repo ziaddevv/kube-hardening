@@ -10,6 +10,7 @@ from app.schemas.models import (
     CreateAnalysisRequest,
     CreateBaselineRequest,
     DriftCheckRequest,
+    SetCredentialsRequest,
     UpdateReviewRequest,
 )
 from app.services.analysis_manager import DuplicateAnalysisError
@@ -71,6 +72,8 @@ async def ai_status(request: Request) -> AIStatusResponse:
         model=provider.model_name,
         base_url=settings.openai_base_url,
         provider_configured=configured,
+        key_source=provider.key_source,  # type: ignore[arg-type]
+        allow_runtime_ui_api_key=settings.allow_runtime_ui_api_key,
         operational=operational,
         store_responses_disabled=not settings.llm_store_responses,
         prompt_version=settings.prompt_version,
@@ -82,6 +85,66 @@ async def ai_status(request: Request) -> AIStatusResponse:
         ),
         message=msg,
     )
+
+
+@router.post("/api/v1/ai/credentials")
+async def set_runtime_credentials(body: SetCredentialsRequest, request: Request) -> dict[str, Any]:
+    """Configure an in-memory runtime API key for local dev/demo use (never persisted, logged, or echoed)."""
+    settings, _, _, provider, _ = _deps(request)
+    if not settings.allow_runtime_ui_api_key:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "runtime_ui_api_key_disabled",
+                "message": "Runtime UI API key entry is disabled by server configuration (ALLOW_RUNTIME_UI_API_KEY=false).",
+            },
+        )
+    cleaned = body.api_key.strip()
+    if len(cleaned) < 8:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "invalid_api_key", "message": "API key must be at least 8 non-whitespace characters."},
+        )
+    try:
+        provider.set_runtime_api_key(cleaned)
+    except NotImplementedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "unsupported_provider", "message": str(exc)},
+        ) from exc
+    return {
+        "provider_configured": provider.is_configured,
+        "key_source": provider.key_source,
+        "model": provider.model_name,
+        "notice": "API key applied in process memory only (not written to PostgreSQL, disk, or logs; clears on pod restart).",
+    }
+
+
+@router.delete("/api/v1/ai/credentials")
+async def clear_runtime_credentials(request: Request) -> dict[str, Any]:
+    """Clear any runtime UI API key held in process memory (reverts to env/Secret if configured)."""
+    settings, _, _, provider, _ = _deps(request)
+    if not settings.allow_runtime_ui_api_key:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "runtime_ui_api_key_disabled",
+                "message": "Runtime UI API key management is disabled by server configuration.",
+            },
+        )
+    try:
+        provider.clear_runtime_api_key()
+    except NotImplementedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "unsupported_provider", "message": str(exc)},
+        ) from exc
+    return {
+        "provider_configured": provider.is_configured,
+        "key_source": provider.key_source,
+        "model": provider.model_name,
+        "notice": "In-memory UI API key cleared.",
+    }
 
 
 @router.post("/api/v1/ai/analyses", status_code=status.HTTP_202_ACCEPTED)

@@ -579,3 +579,53 @@ def test_fastapi_rate_limit_handling_and_review_workflow():
         d_res = client.post("/api/v1/ai/drift/check", json={"baseline_id": bid})
         assert d_res.status_code == 200
         assert d_res.json()["detected_count"] == 0
+
+
+def test_fastapi_runtime_ui_credentials_in_memory_and_disable_flag():
+    from app.providers.openai import OpenAIResponsesProvider
+
+    repo = InMemoryAIRepository()
+    argus = FakeArgusClient()
+    settings = Settings(OPENAI_API_KEY=None, LLM_PROVIDER="openai", ALLOW_RUNTIME_UI_API_KEY=True)
+    provider = OpenAIResponsesProvider(settings)
+    app = create_app(settings=settings, repo=repo, argus_client=argus, provider=provider)
+
+    secret_val = "sk-test-ui-runtime-key-1234567890"
+    with TestClient(app) as client:
+        st0 = client.get("/api/v1/ai/status").json()
+        assert st0["provider_configured"] is False
+        assert st0["key_source"] == "none"
+        assert st0["allow_runtime_ui_api_key"] is True
+
+        # Apply key via UI endpoint; response must never echo the key
+        set_res = client.post("/api/v1/ai/credentials", json={"api_key": secret_val})
+        assert set_res.status_code == 200
+        assert secret_val not in set_res.text
+        assert set_res.json()["provider_configured"] is True
+        assert set_res.json()["key_source"] == "runtime_ui"
+
+        st1 = client.get("/api/v1/ai/status")
+        assert st1.status_code == 200
+        assert secret_val not in st1.text
+        assert st1.json()["provider_configured"] is True
+        assert st1.json()["key_source"] == "runtime_ui"
+        assert st1.json()["operational"] is True
+
+        # Clear key reverts back to unconfigured
+        del_res = client.delete("/api/v1/ai/credentials")
+        assert del_res.status_code == 200
+        assert del_res.json()["provider_configured"] is False
+        assert del_res.json()["key_source"] == "none"
+
+    # When disabled by server config, POST /api/v1/ai/credentials must return 403
+    locked_settings = Settings(OPENAI_API_KEY=None, LLM_PROVIDER="openai", ALLOW_RUNTIME_UI_API_KEY=False)
+    locked_app = create_app(
+        settings=locked_settings,
+        repo=InMemoryAIRepository(),
+        argus_client=FakeArgusClient(),
+        provider=OpenAIResponsesProvider(locked_settings),
+    )
+    with TestClient(locked_app) as client:
+        denied = client.post("/api/v1/ai/credentials", json={"api_key": secret_val})
+        assert denied.status_code == 403
+        assert denied.json()["detail"]["code"] == "runtime_ui_api_key_disabled"

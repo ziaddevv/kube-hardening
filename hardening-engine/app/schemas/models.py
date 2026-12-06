@@ -304,6 +304,10 @@ class DriftEventRecord(BaseModel):
     updated_at: datetime
 
 
+class SetCredentialsRequest(BaseModel):
+    api_key: str = Field(min_length=8, max_length=512, description="Provider API key held strictly in process memory.")
+
+
 class AIStatusResponse(BaseModel):
     checked_at: datetime
     service_available: bool
@@ -313,6 +317,8 @@ class AIStatusResponse(BaseModel):
     model: str
     base_url: str
     provider_configured: bool
+    key_source: Literal["none", "env_secret", "runtime_ui"] = "none"
+    allow_runtime_ui_api_key: bool = True
     operational: bool
     store_responses_disabled: bool
     prompt_version: str

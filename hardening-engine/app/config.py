@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     llm_user_agent: str | None = Field(default="codex_cli_rs/0.77.0", alias="LLM_USER_AGENT")
     llm_originator: str | None = Field(default="codex_cli_rs", alias="LLM_ORIGINATOR")
     llm_store_responses: bool = Field(default=False, alias="LLM_STORE_RESPONSES")
+    allow_runtime_ui_api_key: bool = Field(default=True, alias="ALLOW_RUNTIME_UI_API_KEY")
 
     # Execution & budget guardrails
     llm_max_tool_calls: int = Field(default=10, ge=1, le=25, alias="LLM_MAX_TOOL_CALLS")

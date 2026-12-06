@@ -1,13 +1,37 @@
 import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { CheckCircle2, Download, ShieldAlert, Sparkles, X, XCircle } from 'lucide-react';
+import { CheckCircle2, Download, Play, RefreshCw, ShieldAlert, Sparkles, X, XCircle } from 'lucide-react';
 import { useDashboard } from '../../context/DashboardContext';
-import { useRecommendations, useUpdateRecommendationReview } from '../../hooks/useAiApi';
-import type { RecommendationRecord, ReviewStatus } from '../../types/ai';
+import {
+  useAIStatus,
+  useAnalysisDetail,
+  useCreateAnalysis,
+  useRecommendations,
+  useUpdateRecommendationReview,
+} from '../../hooks/useAiApi';
+import { useNamespaces, useWorkloadPolicies, useWorkloads } from '../../hooks/useApi';
+import type { RecommendationRecord, ReviewStatus, WorkflowType } from '../../types/ai';
+import type { TimeRangeSelection } from '../../types/api';
 import { formatTimestamp } from '../../utils/format';
 import { Badge, Button, Card, EmptyState, ErrorState, LoadingState, NoticeBanner } from '../../components/ui/Primitives';
+import { ApiKeyBanner } from '../../components/ai/ApiKeyBanner';
 import { CodeViewer } from '../../components/ui/CodeViewer';
 import { DiffViewer } from '../../components/ui/DiffViewer';
+
+const STAGE_LABELS: Record<string, string> = {
+  queued: 'Queued for bounded worker',
+  starting: 'Initializing LangGraph workflow',
+  validating_request: 'Validating request & provider readiness',
+  retrieving_context: 'Retrieving workload configuration & ANL',
+  analyzing_context: 'Analyzing aggregated network logs',
+  investigating_tools: 'Investigating additional evidence via Argus tools',
+  generating_recommendation: 'Generating structured recommendation',
+  validating_recommendation: 'Validating manifest & evidence references',
+  completed: 'Completed (advisory only)',
+  insufficient_evidence: 'Abstained — insufficient evidence',
+  failed: 'Failed',
+  interrupted: 'Interrupted by restart',
+};
 
 const REVIEW_OPTIONS: Array<{ value: ReviewStatus; label: string }> = [
   { value: 'pending_review', label: 'Pending review' },
@@ -34,13 +58,35 @@ function reviewTone(status: ReviewStatus): 'emerald' | 'amber' | 'rose' | 'sky' 
 
 export const RecommendationsPage: React.FC = () => {
   const [searchParams] = useSearchParams();
-  const { clusterId, autoRefresh } = useDashboard();
+  const { clusterId, namespace: globalNamespace, autoRefresh } = useDashboard();
   const [workflowFilter, setWorkflowFilter] = useState('');
   const [reviewFilter, setReviewFilter] = useState('');
   const [selected, setSelected] = useState<RecommendationRecord | null>(null);
   const [policyView, setPolicyView] = useState<'yaml' | 'json' | 'diff'>('yaml');
   const [reviewStatus, setReviewStatus] = useState<ReviewStatus>('pending_review');
   const [reviewNote, setReviewNote] = useState('');
+
+  // Inline launcher state so users can start a recommendation directly from this page
+  const [launchNamespace, setLaunchNamespace] = useState<string>(globalNamespace || 'boutique');
+  const [launchWorkloadId, setLaunchWorkloadId] = useState<string>('');
+  const [launchWorkflow, setLaunchWorkflow] = useState<WorkflowType>('policy_creation');
+  const [launchWindow, setLaunchWindow] = useState<string>('15m');
+  const [launchPolicyId, setLaunchPolicyId] = useState<string>('');
+  const [confirmedCloud, setConfirmedCloud] = useState<boolean>(false);
+  const [activeAnalysisId, setActiveAnalysisId] = useState<string | null>(null);
+
+  const aiStatusQuery = useAIStatus(true);
+  const namespacesQuery = useNamespaces(clusterId);
+  const workloadsQuery = useWorkloads(
+    { clusterId, namespace: launchNamespace || undefined, limit: 100 },
+    false,
+  );
+  const candidatePoliciesQuery = useWorkloadPolicies(
+    launchWorkloadId || null,
+    Boolean(launchWorkloadId) && launchWorkflow === 'policy_refinement',
+  );
+  const createAnalysisMutation = useCreateAnalysis();
+  const activeRunQuery = useAnalysisDetail(activeAnalysisId);
 
   const recsQuery = useRecommendations(
     {
@@ -54,7 +100,55 @@ export const RecommendationsPage: React.FC = () => {
   const reviewMutation = useUpdateRecommendationReview();
 
   const items = recsQuery.data?.recommendations ?? [];
+  const namespaces = namespacesQuery.data?.namespaces ?? [];
+  const workloads = workloadsQuery.data?.workloads ?? [];
+  const candidatePolicies = candidatePoliciesQuery.data?.candidate_policies ?? [];
+  const aiStatus = aiStatusQuery.data;
+  const activeRun = activeRunQuery.data?.analysis;
   const selectedParam = searchParams.get('selected');
+
+  // Auto-select first workload when namespace changes or loads
+  useEffect(() => {
+    if (workloads.length === 0) {
+      setLaunchWorkloadId('');
+      return;
+    }
+    if (!workloads.some((w) => w.id === launchWorkloadId)) {
+      const preferred = workloads.find((w) => w.name === 'frontend') ?? workloads[0]!;
+      setLaunchWorkloadId(preferred.id);
+    }
+  }, [workloads, launchWorkloadId]);
+
+  // Refresh recommendations immediately once the active run completes
+  useEffect(() => {
+    if (activeRun && (activeRun.status === 'completed' || activeRun.status === 'insufficient_evidence')) {
+      void recsQuery.refetch();
+    }
+  }, [activeRun?.status]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleStartAnalysis = () => {
+    if (!launchWorkloadId || !confirmedCloud || !aiStatus?.provider_configured) return;
+    const polId =
+      launchWorkflow === 'policy_refinement'
+        ? launchPolicyId || (candidatePolicies[0]?.uid ? `${clusterId}:${candidatePolicies[0].uid}` : null)
+        : null;
+
+    createAnalysisMutation.mutate(
+      {
+        workflow: launchWorkflow,
+        cluster_id: clusterId,
+        workload_id: launchWorkloadId,
+        observation_window: { preset: launchWindow as TimeRangeSelection['preset'], window: launchWindow },
+        target_policy_id: polId,
+        confirm_cloud_submission: true,
+      },
+      {
+        onSuccess: (res) => {
+          setActiveAnalysisId(res.analysis.analysis_id);
+        },
+      },
+    );
+  };
 
   useEffect(() => {
     if (selectedParam && items.length > 0 && !selected) {
@@ -115,6 +209,190 @@ export const RecommendationsPage: React.FC = () => {
           Kubernetes policy enforcement and GitOps synchronization are deferred to Phase 7.
         </NoticeBanner>
 
+        {/* Runtime API Key Setup */}
+        <ApiKeyBanner aiStatus={aiStatus} />
+
+        {/* Direct Recommendation Process Launcher */}
+        <Card className="p-4 space-y-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 font-semibold text-fg">
+              <Sparkles className="h-4 w-4 text-accent" />
+              <span>Start Recommendation Process</span>
+            </div>
+            <span className="text-[11px] text-fg-muted">
+              Select any workload to run a user-confirmed LangGraph hardening analysis
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            <label className="space-y-1">
+              <span className="text-[11px] text-fg-muted">Namespace</span>
+              <select
+                aria-label="Analysis namespace"
+                value={launchNamespace}
+                onChange={(e) => setLaunchNamespace(e.target.value)}
+                className="h-8 w-full rounded border border-border bg-surface px-2.5 text-xs text-fg"
+              >
+                <option value="">All namespaces</option>
+                {namespaces.map((ns) => (
+                  <option key={ns.name} value={ns.name}>
+                    {ns.name} ({ns.active_workloads})
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="space-y-1">
+              <span className="text-[11px] text-fg-muted">Target Workload</span>
+              <select
+                aria-label="Analysis workload"
+                value={launchWorkloadId}
+                onChange={(e) => setLaunchWorkloadId(e.target.value)}
+                className="h-8 w-full rounded border border-border bg-surface px-2.5 text-xs text-fg"
+              >
+                {workloads.length === 0 ? (
+                  <option value="">No workloads in scope</option>
+                ) : (
+                  workloads.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.namespace}/{w.name} ({w.kind})
+                    </option>
+                  ))
+                )}
+              </select>
+            </label>
+
+            <label className="space-y-1">
+              <span className="text-[11px] text-fg-muted">Workflow</span>
+              <select
+                aria-label="Analysis workflow"
+                value={launchWorkflow}
+                onChange={(e) => setLaunchWorkflow(e.target.value as WorkflowType)}
+                className="h-8 w-full rounded border border-border bg-surface px-2.5 text-xs text-fg"
+              >
+                <option value="policy_creation">Policy Creation</option>
+                <option value="policy_refinement">Policy Refinement</option>
+                <option value="drift_investigation">Drift Investigation</option>
+              </select>
+            </label>
+
+            <label className="space-y-1">
+              <span className="text-[11px] text-fg-muted">Observation Window</span>
+              <select
+                aria-label="Analysis observation window"
+                value={launchWindow}
+                onChange={(e) => setLaunchWindow(e.target.value)}
+                className="h-8 w-full rounded border border-border bg-surface px-2.5 text-xs text-fg"
+              >
+                <option value="5m">Last 5 minutes</option>
+                <option value="15m">Last 15 minutes</option>
+                <option value="1h">Last 1 hour</option>
+                <option value="6h">Last 6 hours</option>
+                <option value="24h">Last 24 hours</option>
+              </select>
+            </label>
+          </div>
+
+          {launchWorkflow === 'policy_refinement' && (
+            <label className="block max-w-md space-y-1">
+              <span className="text-[11px] text-fg-muted">Target Existing Policy</span>
+              <select
+                aria-label="Target existing policy"
+                value={launchPolicyId}
+                onChange={(e) => setLaunchPolicyId(e.target.value)}
+                className="h-8 w-full rounded border border-border bg-surface px-2.5 text-xs text-fg"
+              >
+                <option value="">
+                  {candidatePolicies.length > 0 ? `Auto (${candidatePolicies[0]!.name})` : 'No candidate policy found'}
+                </option>
+                {candidatePolicies.map((p) => (
+                  <option key={p.uid} value={`${clusterId}:${p.uid}`}>
+                    {p.name} ({p.kind})
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <label className="flex items-start gap-2 text-[11px] text-fg cursor-pointer">
+              <input
+                type="checkbox"
+                checked={confirmedCloud}
+                onChange={(e) => setConfirmedCloud(e.target.checked)}
+                className="mt-0.5"
+              />
+              <span>
+                I confirm submitting <strong>sanitized</strong> workload config &amp; ANL context to{' '}
+                <code className="font-mono">{aiStatus?.model || 'gpt-6.2-sol'}</code> (advisory only; never auto-enforced).
+              </span>
+            </label>
+
+            <Button
+              variant="primary"
+              disabled={
+                !launchWorkloadId ||
+                !confirmedCloud ||
+                !aiStatus?.provider_configured ||
+                createAnalysisMutation.isPending
+              }
+              onClick={handleStartAnalysis}
+            >
+              <Play className="h-3.5 w-3.5" />
+              {createAnalysisMutation.isPending ? 'Starting…' : 'Start Recommendation Process'}
+            </Button>
+          </div>
+
+          {createAnalysisMutation.isError && (
+            <NoticeBanner tone="error">{(createAnalysisMutation.error as Error).message}</NoticeBanner>
+          )}
+
+          {activeRun && (
+            <div className="rounded-md border border-accent/40 bg-accent/5 p-3 space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 font-semibold text-fg">
+                  {(activeRun.status === 'queued' || activeRun.status === 'running') && (
+                    <RefreshCw className="h-3.5 w-3.5 animate-spin text-accent" />
+                  )}
+                  <span className="font-mono">{activeRun.analysis_id}</span>
+                  <span className="text-fg-muted font-normal">
+                    ({activeRun.workload_namespace}/{activeRun.workload_name || activeRun.workload_id})
+                  </span>
+                </div>
+                <Badge
+                  tone={
+                    activeRun.status === 'completed'
+                      ? 'emerald'
+                      : activeRun.status === 'failed' || activeRun.status === 'interrupted'
+                        ? 'rose'
+                        : 'amber'
+                  }
+                >
+                  {activeRun.status}
+                </Badge>
+              </div>
+              <div className="text-[11px] text-fg">
+                Stage: <strong>{STAGE_LABELS[activeRun.progress_stage] || activeRun.progress_stage}</strong>
+                {activeRun.tool_call_count > 0 && ` · ${activeRun.tool_call_count} read-only tool calls`}
+              </div>
+              {activeRun.error_message && (
+                <div className="text-[11px] text-rose-500">{activeRun.error_message}</div>
+              )}
+              {activeRun.recommendation_id && (
+                <Button
+                  variant="primary"
+                  onClick={() => {
+                    const match = items.find((r) => r.recommendation_id === activeRun.recommendation_id);
+                    if (match) handleSelect(match);
+                  }}
+                >
+                  Inspect Generated Recommendation
+                </Button>
+              )}
+            </div>
+          )}
+        </Card>
+
         <Card className="flex flex-wrap items-center gap-2 p-3">
           <select
             aria-label="Filter recommendations by workflow"
@@ -154,7 +432,7 @@ export const RecommendationsPage: React.FC = () => {
         {!recsQuery.isLoading && !recsQuery.isError && items.length === 0 && (
           <EmptyState
             title="No AI recommendations generated yet"
-            description="Open any workload in the Network Graph or Workloads Explorer and select the Hardening tab to trigger an explicit, user-confirmed analysis."
+            description="Connect your API key above, select a target workload, confirm sanitized cloud submission, and click Start Recommendation Process."
           />
         )}
 

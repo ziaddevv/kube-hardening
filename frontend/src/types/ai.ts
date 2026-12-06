@@ -32,6 +32,8 @@ export interface AIStatusResponse {
   model: string;
   base_url: string;
   provider_configured: boolean;
+  key_source?: 'none' | 'env_secret' | 'runtime_ui';
+  allow_runtime_ui_api_key?: boolean;
   operational: boolean;
   store_responses_disabled: boolean;
   prompt_version: string;

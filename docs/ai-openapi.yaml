@@ -84,6 +84,38 @@ paths:
               schema:
                 $ref: "#/components/schemas/AIStatusResponse"
 
+  /api/v1/ai/credentials:
+    post:
+      tags: [Health]
+      summary: Set a local dev/demo runtime API key in Hardening Engine process memory
+      description: "Stores the key in RAM only (never written to PostgreSQL, disk, or logs, and never echoed in responses). Disabled when ALLOW_RUNTIME_UI_API_KEY=false."
+      operationId: setRuntimeCredentials
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [api_key]
+              properties:
+                api_key: { type: string, minLength: 8, maxLength: 512 }
+      responses:
+        "200":
+          description: Key applied in process memory
+        "400":
+          description: Invalid API key
+        "403":
+          description: Runtime UI API key entry disabled (`runtime_ui_api_key_disabled`)
+    delete:
+      tags: [Health]
+      summary: Clear any in-memory runtime UI API key
+      operationId: clearRuntimeCredentials
+      responses:
+        "200":
+          description: In-memory UI API key cleared
+        "403":
+          description: Runtime UI API key management disabled
+
   /api/v1/ai/analyses:
     post:
       tags: [Analyses]
@@ -493,6 +525,8 @@ components:
         model: { type: string, example: gpt-6.2-sol }
         base_url: { type: string, example: https://agentrouter.org/v1 }
         provider_configured: { type: boolean }
+        key_source: { type: string, enum: [none, env_secret, runtime_ui] }
+        allow_runtime_ui_api_key: { type: boolean }
         operational: { type: boolean }
         store_responses_disabled: { type: boolean }
         prompt_version: { type: string, example: v1.0.0-kubeguard-argus }

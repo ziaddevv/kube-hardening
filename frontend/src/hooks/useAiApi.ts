@@ -13,6 +13,26 @@ export function useAIStatus(autoRefresh = true) {
   });
 }
 
+export function useSetAICredentials() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (apiKey: string) => aiClient.setCredentials(apiKey),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['ai-status'] });
+    },
+  });
+}
+
+export function useClearAICredentials() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => aiClient.clearCredentials(),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['ai-status'] });
+    },
+  });
+}
+
 export function useAnalyses(
   params: { clusterId?: string; workloadId?: string; workflow?: string; limit?: number },
   pollFast = false,

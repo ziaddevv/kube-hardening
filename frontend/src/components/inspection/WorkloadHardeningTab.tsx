@@ -7,6 +7,7 @@ import type { WorkflowType } from '../../types/ai';
 import type { TimeRangeSelection } from '../../types/api';
 import { formatNumber, formatTimestamp } from '../../utils/format';
 import { Badge, Button, NoticeBanner } from '../ui/Primitives';
+import { ApiKeyBanner } from '../ai/ApiKeyBanner';
 
 interface WorkloadHardeningTabProps {
   clusterId: string;
@@ -81,39 +82,14 @@ export const WorkloadHardeningTab: React.FC<WorkloadHardeningTabProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Provider Status & Cloud Privacy Boundary */}
+      {/* Provider Status & Runtime UI API Key Connection */}
       {statusQuery.isError ? (
         <NoticeBanner tone="error" title="Hardening Engine Service Unreachable">
           Start the Phase 6 hardening-engine service (`make ai-run` or `make ai-deploy`) to enable AI workflows.
         </NoticeBanner>
-      ) : aiStatus ? (
-        <div className="rounded-md border border-border bg-surface-subtle/40 p-3 space-y-2 text-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 font-semibold text-fg">
-              <Sparkles className="h-3.5 w-3.5 text-accent" />
-              <span>Argus Hardening Engine</span>
-            </div>
-            <Badge tone={aiStatus.operational ? 'emerald' : 'amber'}>
-              {aiStatus.operational
-                ? 'Ready (Advisory Only)'
-                : aiStatus.provider_configured
-                  ? 'Degraded'
-                  : 'API Key Not Configured'}
-            </Badge>
-          </div>
-          <div className="grid grid-cols-2 gap-2 font-mono text-[11px] text-fg-muted">
-            <div>Provider: <span className="text-fg">{aiStatus.provider}</span></div>
-            <div>Model: <span className="text-fg">{aiStatus.model}</span></div>
-            <div>Prompt: <span className="text-fg">{aiStatus.prompt_version}</span></div>
-            <div>store=false: <span className="text-fg">{aiStatus.store_responses_disabled ? 'Enabled' : 'No'}</span></div>
-          </div>
-          {!aiStatus.provider_configured && (
-            <NoticeBanner tone="warning" title="LLM Credentials Required">
-              {aiStatus.message}
-            </NoticeBanner>
-          )}
-        </div>
-      ) : null}
+      ) : (
+        <ApiKeyBanner aiStatus={aiStatus} compact />
+      )}
 
       <NoticeBanner tone="warning" title="Cloud Privacy & Advisory Boundary">
         Triggering an analysis sends <strong>sanitized</strong> workload configurations and Aggregated Network Logs for{' '}

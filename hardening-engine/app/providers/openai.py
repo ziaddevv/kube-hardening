@@ -23,23 +23,29 @@ class OpenAIResponsesProvider(LLMProvider):
 
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
+        self._env_api_key = settings.openai_api_key.get_secret_value().strip() if settings.openai_api_key else ""
+        self._runtime_api_key: str | None = None
         self._client: AsyncOpenAI | None = None
+        self._rebuild_client()
 
-        api_key = settings.openai_api_key.get_secret_value().strip() if settings.openai_api_key else ""
-        if api_key:
-            default_headers: dict[str, str] = {}
-            if settings.llm_user_agent:
-                default_headers["User-Agent"] = settings.llm_user_agent
-            if settings.llm_originator:
-                default_headers["originator"] = settings.llm_originator
+    def _rebuild_client(self) -> None:
+        active_key = self._runtime_api_key if self._runtime_api_key else self._env_api_key
+        if not active_key:
+            self._client = None
+            return
+        default_headers: dict[str, str] = {}
+        if self._settings.llm_user_agent:
+            default_headers["User-Agent"] = self._settings.llm_user_agent
+        if self._settings.llm_originator:
+            default_headers["originator"] = self._settings.llm_originator
 
-            self._client = AsyncOpenAI(
-                api_key=api_key,
-                base_url=settings.openai_base_url,
-                timeout=settings.llm_timeout_seconds,
-                max_retries=0,  # handled explicitly below with typed error mapping
-                default_headers=default_headers or None,
-            )
+        self._client = AsyncOpenAI(
+            api_key=active_key,
+            base_url=self._settings.openai_base_url,
+            timeout=self._settings.llm_timeout_seconds,
+            max_retries=0,  # handled explicitly below with typed error mapping
+            default_headers=default_headers or None,
+        )
 
     @property
     def provider_name(self) -> str:
@@ -52,6 +58,26 @@ class OpenAIResponsesProvider(LLMProvider):
     @property
     def is_configured(self) -> bool:
         return self._client is not None
+
+    @property
+    def key_source(self) -> str:
+        if self._runtime_api_key:
+            return "runtime_ui"
+        if self._env_api_key:
+            return "env_secret"
+        return "none"
+
+    def set_runtime_api_key(self, api_key: str) -> None:
+        cleaned = api_key.strip()
+        if not cleaned:
+            raise ValueError("API key must not be empty.")
+        # Stored in process memory only; never logged, persisted to DB, or echoed via API.
+        self._runtime_api_key = cleaned
+        self._rebuild_client()
+
+    def clear_runtime_api_key(self) -> None:
+        self._runtime_api_key = None
+        self._rebuild_client()
 
     async def generate(
         self,

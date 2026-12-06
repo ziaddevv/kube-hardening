@@ -68,6 +68,29 @@ export const aiClient = {
     return aiRequest('/api/v1/ai/status', { method: 'GET', signal });
   },
 
+  setCredentials(apiKey: string): Promise<{
+    provider_configured: boolean;
+    key_source: 'none' | 'env_secret' | 'runtime_ui';
+    model: string;
+    notice: string;
+  }> {
+    return aiRequest('/api/v1/ai/credentials', {
+      method: 'POST',
+      body: JSON.stringify({ api_key: apiKey }),
+    });
+  },
+
+  clearCredentials(): Promise<{
+    provider_configured: boolean;
+    key_source: 'none' | 'env_secret' | 'runtime_ui';
+    model: string;
+    notice: string;
+  }> {
+    return aiRequest('/api/v1/ai/credentials', {
+      method: 'DELETE',
+    });
+  },
+
   createAnalysis(payload: {
     workflow: WorkflowType;
     cluster_id: string;

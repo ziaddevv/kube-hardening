@@ -47,6 +47,16 @@ class LLMProvider(ABC):
     @abstractmethod
     def is_configured(self) -> bool: ...
 
+    @property
+    def key_source(self) -> str:
+        return "env_secret" if self.is_configured else "none"
+
+    def set_runtime_api_key(self, api_key: str) -> None:
+        raise NotImplementedError("Runtime API key updates are not supported by this provider.")
+
+    def clear_runtime_api_key(self) -> None:
+        raise NotImplementedError("Runtime API key clearing is not supported by this provider.")
+
     @abstractmethod
     async def generate(
         self,

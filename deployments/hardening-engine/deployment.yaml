@@ -28,7 +28,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: hardening-engine
-          image: kube-hardening/hardening-engine:v0.1.0
+          image: kube-hardening/hardening-engine:v0.1.1
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
