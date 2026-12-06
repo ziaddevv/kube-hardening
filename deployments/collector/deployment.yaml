@@ -28,11 +28,17 @@ spec:
           type: RuntimeDefault
       containers:
         - name: collector
-          image: kube-hardening/collector:v0.1.0
+          image: kube-hardening/collector:v0.2.0
           imagePullPolicy: IfNotPresent
           envFrom:
             - configMapRef:
                 name: collector-config
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: DATABASE_URL
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

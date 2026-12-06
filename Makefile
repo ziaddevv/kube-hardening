@@ -3,11 +3,12 @@ include infrastructure/versions.env
 export
 
 .PHONY: help setup verify collect-samples teardown \
-        port-forward-frontend port-forward-argocd port-forward-hubble argocd-password \
-        collector-test collector-build collector-run collector-docker collector-deploy collector-undeploy
+        port-forward-frontend port-forward-argocd port-forward-hubble port-forward-postgres argocd-password \
+        postgres-deploy postgres-dsn context-export context-eval \
+        collector-test collector-test-postgres collector-build collector-run collector-run-postgres collector-docker collector-deploy collector-undeploy
 
 help: ## Show available targets
-	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-24s\033[0m %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-26s\033[0m %s\n", $$1, $$2}'
 
 setup: ## Create kind cluster, install Cilium + Hubble Relay, Argo CD, and Online Boutique
 	./scripts/setup.sh
@@ -18,21 +19,50 @@ verify: ## Verify cluster health, Cilium/Hubble, Argo CD, Online Boutique, and t
 collect-samples: ## Collect bounded Hubble flow samples and Kubernetes config snapshots
 	./scripts/collect-samples.sh
 
-collector-test: ## Format check, vet, and run collector unit tests with race detector
+postgres-deploy: ## Deploy PostgreSQL 17 StatefulSet + PVC + least-privilege user in kube-hardening
+	./scripts/deploy-postgres.sh
+
+port-forward-postgres: ## Forward PostgreSQL service to localhost:5432
+	kubectl --context $(KUBE_CONTEXT) -n $(KUBE_HARDENING_NAMESPACE) port-forward svc/postgres 5432:5432
+
+postgres-dsn: ## Print the local port-forwarded PostgreSQL DSN (never commit this value)
+	@PASS=$$(kubectl --context $(KUBE_CONTEXT) -n $(KUBE_HARDENING_NAMESPACE) get secret postgres-credentials -o jsonpath='{.data.APP_DB_PASSWORD}' | base64 -d); \
+	echo "postgres://$(POSTGRES_APP_USER):$${PASS}@127.0.0.1:5432/$(POSTGRES_DB)?sslmode=disable"
+
+collector-test: ## Run Go vet and unit tests with race detector
 	cd collector && go vet ./... && go test -race -v ./...
 
-collector-build: ## Build the Go collector binary locally
-	cd collector && go build -o bin/collector ./cmd/collector
+collector-test-postgres: ## Run PostgreSQL integration tests (requires port-forward on :5432)
+	@PASS=$$(kubectl --context $(KUBE_CONTEXT) -n $(KUBE_HARDENING_NAMESPACE) get secret postgres-credentials -o jsonpath='{.data.APP_DB_PASSWORD}' | base64 -d); \
+	cd collector && TEST_POSTGRES_DSN="postgres://$(POSTGRES_APP_USER):$${PASS}@127.0.0.1:5432/$(POSTGRES_DB)?sslmode=disable" go test -race -v ./internal/storage/postgres/... ./internal/processor/...
 
-collector-run: ## Run collector locally against kind-security-lab (requires Hubble Relay port-forward on :4245)
-	cd collector && go run ./cmd/collector --kube-context $(KUBE_CONTEXT) --hubble-address localhost:4245 --output-dir ../data/runtime
+collector-build: ## Build the Go collector and context-export binaries locally
+	cd collector && go build -o bin/collector ./cmd/collector && go build -o bin/context-export ./cmd/context-export
 
-collector-docker: ## Build collector Docker image and load it into the security-lab kind cluster
-	docker build -t kube-hardening/collector:v0.1.0 ./collector
-	@if ! kind load docker-image kube-hardening/collector:v0.1.0 --name $(KIND_CLUSTER_NAME); then \
+collector-run: ## Run collector locally in file mode (requires Hubble Relay port-forward on :4245)
+	cd collector && go run ./cmd/collector --kube-context $(KUBE_CONTEXT) --hubble-address localhost:4245 --storage-mode file --output-dir ../data/runtime
+
+collector-run-postgres: ## Run collector locally in postgres+processing mode (requires port-forwards on :4245 and :5432)
+	@PASS=$$(kubectl --context $(KUBE_CONTEXT) -n $(KUBE_HARDENING_NAMESPACE) get secret postgres-credentials -o jsonpath='{.data.APP_DB_PASSWORD}' | base64 -d); \
+	cd collector && DATABASE_URL="postgres://$(POSTGRES_APP_USER):$${PASS}@127.0.0.1:5432/$(POSTGRES_DB)?sslmode=disable" \
+	go run ./cmd/collector --kube-context $(KUBE_CONTEXT) --hubble-address localhost:4245 --storage-mode postgres --enable-processing=true
+
+context-export: ## Export JSON security context for a workload (WORKLOAD=frontend NAMESPACE=boutique [WINDOW=1h] [FORMAT=full|anl])
+	@PASS=$$(kubectl --context $(KUBE_CONTEXT) -n $(KUBE_HARDENING_NAMESPACE) get secret postgres-credentials -o jsonpath='{.data.APP_DB_PASSWORD}' | base64 -d); \
+	cd collector && DATABASE_URL="postgres://$(POSTGRES_APP_USER):$${PASS}@127.0.0.1:5432/$(POSTGRES_DB)?sslmode=disable" \
+	go run ./cmd/context-export --cluster-id $(KIND_CLUSTER_NAME) --namespace "$${NAMESPACE:-boutique}" --workload "$${WORKLOAD:-frontend}" --window "$${WINDOW:-1h}" --format "$${FORMAT:-full}"
+
+context-eval: ## Evaluate raw vs normalized vs Aggregated Network Log reduction ([NAMESPACE=boutique] [WINDOW=1h])
+	@PASS=$$(kubectl --context $(KUBE_CONTEXT) -n $(KUBE_HARDENING_NAMESPACE) get secret postgres-credentials -o jsonpath='{.data.APP_DB_PASSWORD}' | base64 -d); \
+	cd collector && DATABASE_URL="postgres://$(POSTGRES_APP_USER):$${PASS}@127.0.0.1:5432/$(POSTGRES_DB)?sslmode=disable" \
+	go run ./cmd/context-export --cluster-id $(KIND_CLUSTER_NAME) --namespace "$${NAMESPACE:-boutique}" --window "$${WINDOW:-1h}" --eval-aggregation
+
+collector-docker: ## Build collector Docker image (v0.2.0) and load it into the security-lab kind cluster
+	docker build -t kube-hardening/collector:v0.2.0 ./collector
+	@if ! kind load docker-image kube-hardening/collector:v0.2.0 --name $(KIND_CLUSTER_NAME); then \
 		echo "kind load failed (e.g. kind v0.32 vs containerd config v4); importing via ctr into kind nodes..."; \
 		for node in $$(kind get nodes --name $(KIND_CLUSTER_NAME)); do \
-			docker save kube-hardening/collector:v0.1.0 | docker exec -i "$$node" ctr --namespace=k8s.io images import --digests -; \
+			docker save kube-hardening/collector:v0.2.0 | docker exec -i "$$node" ctr --namespace=k8s.io images import --digests -; \
 		done; \
 	fi
 
