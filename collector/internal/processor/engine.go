@@ -22,16 +22,22 @@ type RetentionPolicy struct {
 	CommunicationEdges time.Duration
 	ResourceHistory    time.Duration
 	DeleteBatchLimit   int
+	StorageBudgetMB    int64
+	StorageWarnPct     int
+	StorageCriticalPct int
 }
 
-// DefaultRetentionPolicy returns the Phase 3 recommended retention defaults.
+// DefaultRetentionPolicy returns realistic local development defaults sized for a 2 GiB PVC.
 func DefaultRetentionPolicy() RetentionPolicy {
 	return RetentionPolicy{
-		RawNetworkEvents:   7 * 24 * time.Hour,
-		NormalizedFlows:    7 * 24 * time.Hour,
-		CommunicationEdges: 30 * 24 * time.Hour,
-		ResourceHistory:    30 * 24 * time.Hour,
-		DeleteBatchLimit:   2000,
+		RawNetworkEvents:   1 * time.Hour,
+		NormalizedFlows:    2 * time.Hour,
+		CommunicationEdges: 7 * 24 * time.Hour,
+		ResourceHistory:    7 * 24 * time.Hour,
+		DeleteBatchLimit:   10000,
+		StorageBudgetMB:    2048,
+		StorageWarnPct:     70,
+		StorageCriticalPct: 85,
 	}
 }
 
@@ -67,6 +73,9 @@ type RetentionResult struct {
 	ResourceHistoryDeleted int64
 	UnprocessedRawGaps     int64
 	UnaggregatedFlowGaps   int64
+	DatabaseSizeBytes      int64
+	StorageUsagePct        float64
+	StorageStatus          string
 }
 
 // Engine runs incremental, restart-safe normalization, identity resolution,
@@ -94,7 +103,7 @@ func NewEngine(store *postgres.Store, opts Options) *Engine {
 		opts.ReconcileInterval = 15 * time.Second
 	}
 	if opts.RetentionInterval <= 0 {
-		opts.RetentionInterval = 1 * time.Hour
+		opts.RetentionInterval = 5 * time.Minute
 	}
 	if opts.NormalizeBatchSize <= 0 {
 		opts.NormalizeBatchSize = 250
@@ -106,7 +115,16 @@ func NewEngine(store *postgres.Store, opts Options) *Engine {
 		opts.AggregationWindow = aggregation.DefaultWindowSize
 	}
 	if opts.Retention.DeleteBatchLimit <= 0 {
-		opts.Retention.DeleteBatchLimit = 2000
+		opts.Retention.DeleteBatchLimit = 10000
+	}
+	if opts.Retention.StorageBudgetMB <= 0 {
+		opts.Retention.StorageBudgetMB = 2048
+	}
+	if opts.Retention.StorageWarnPct <= 0 {
+		opts.Retention.StorageWarnPct = 70
+	}
+	if opts.Retention.StorageCriticalPct <= 0 {
+		opts.Retention.StorageCriticalPct = 85
 	}
 	if opts.Logger == nil {
 		opts.Logger = slog.Default()
@@ -353,12 +371,16 @@ func (e *Engine) NormalizeBatch(ctx context.Context) (int, error) {
 
 // ReconcileUnresolved retries identity resolution for previously unresolved flows
 // (for example, network observations that arrived before Kubernetes Pod metadata synced).
+// When an already-aggregated flow resolves to a logical workload, its stale
+// unresolved communication_edges bucket is decremented (and deleted if empty)
+// and aggregated_at is cleared so the next AggregateBatch inserts the corrected edge.
 func (e *Engine) ReconcileUnresolved(ctx context.Context) (int, error) {
 	rows, err := e.store.Pool().Query(ctx, `
 		SELECT id, network_event_id, cluster_id, observed_at, collected_at,
 		       src_ip, dst_ip, src_endpoint_type, dst_endpoint_type,
 		       src_namespace, dst_namespace, src_pod_name, dst_pod_name,
-		       src_endpoint_key, dst_endpoint_key, src_identity_status, dst_identity_status
+		       src_endpoint_key, dst_endpoint_key, src_identity_status, dst_identity_status,
+		       protocol, dst_port, verdict, drop_reason, reply_status, aggregated_at
 		FROM normalized_flows
 		WHERE cluster_id = $1
 		  AND (src_identity_status = 'unresolved' OR dst_identity_status = 'unresolved')
@@ -370,8 +392,11 @@ func (e *Engine) ReconcileUnresolved(ctx context.Context) (int, error) {
 	}
 
 	type pendingRec struct {
-		id int64
-		nf normalization.NormalizedFlow
+		id           int64
+		nf           normalization.NormalizedFlow
+		oldSrcKey    string
+		oldDstKey    string
+		aggregatedAt *time.Time
 	}
 	var items []pendingRec
 	for rows.Next() {
@@ -381,10 +406,13 @@ func (e *Engine) ReconcileUnresolved(ctx context.Context) (int, error) {
 			&p.nf.Source.IP, &p.nf.Destination.IP, &p.nf.Source.EndpointType, &p.nf.Destination.EndpointType,
 			&p.nf.Source.Namespace, &p.nf.Destination.Namespace, &p.nf.Source.PodName, &p.nf.Destination.PodName,
 			&p.nf.Source.EndpointKey, &p.nf.Destination.EndpointKey, &p.nf.Source.IdentityStatus, &p.nf.Destination.IdentityStatus,
+			&p.nf.Protocol, &p.nf.DstPort, &p.nf.Verdict, &p.nf.DropReason, &p.nf.ReplyStatus, &p.aggregatedAt,
 		); scanErr != nil {
 			rows.Close()
 			return 0, scanErr
 		}
+		p.oldSrcKey = p.nf.Source.EndpointKey
+		p.oldDstKey = p.nf.Destination.EndpointKey
 		items = append(items, p)
 	}
 	rows.Close()
@@ -402,7 +430,65 @@ func (e *Engine) ReconcileUnresolved(ctx context.Context) (int, error) {
 		if item.nf.Source.IdentityStatus == oldSrc && item.nf.Destination.IdentityStatus == oldDst {
 			continue
 		}
-		_, err := e.store.Pool().Exec(ctx, `
+
+		tx, txErr := e.store.Pool().Begin(ctx)
+		if txErr != nil {
+			return reconciled, txErr
+		}
+
+		// If the flow was previously aggregated under stale unresolved endpoint keys,
+		// decrement/prune the stale edge row and clear aggregated_at for clean re-aggregation.
+		resetAgg := false
+		if item.aggregatedAt != nil && item.nf.ReplyStatus != normalization.ReplyStatusReply &&
+			(item.oldSrcKey != item.nf.Source.EndpointKey || item.oldDstKey != item.nf.Destination.EndpointKey) {
+			resetAgg = true
+			dstPortVal := aggregation.PortNone
+			if item.nf.DstPort != nil {
+				dstPortVal = *item.nf.DstPort
+			}
+			var fwdDec, dropDec, otherDec int64
+			switch item.nf.Verdict {
+			case "FORWARDED":
+				fwdDec = 1
+			case "DROPPED":
+				dropDec = 1
+			default:
+				otherDec = 1
+			}
+			// Match the bucket covering item.nf.ObservedAt (works for both 5m and legacy 1h buckets).
+			if _, decErr := tx.Exec(ctx, `
+				UPDATE communication_edges
+				SET forwarded_observations = GREATEST(0, forwarded_observations - $7),
+				    dropped_observations = GREATEST(0, dropped_observations - $8),
+				    other_verdict_observations = GREATEST(0, other_verdict_observations - $9)
+				WHERE cluster_id = $1
+				  AND window_start <= $2 AND window_end > $2
+				  AND src_endpoint_key = $3
+				  AND dst_endpoint_key = $4
+				  AND protocol = $5
+				  AND dst_port = $6
+			`, item.nf.ClusterID, item.nf.ObservedAt.UTC(), item.oldSrcKey, item.oldDstKey, item.nf.Protocol, dstPortVal, fwdDec, dropDec, otherDec); decErr != nil {
+				_ = tx.Rollback(ctx)
+				return reconciled, decErr
+			}
+			if _, delErr := tx.Exec(ctx, `
+				DELETE FROM communication_edges
+				WHERE cluster_id = $1
+				  AND window_start <= $2 AND window_end > $2
+				  AND src_endpoint_key = $3
+				  AND dst_endpoint_key = $4
+				  AND protocol = $5
+				  AND dst_port = $6
+				  AND forwarded_observations = 0
+				  AND dropped_observations = 0
+				  AND other_verdict_observations = 0
+			`, item.nf.ClusterID, item.nf.ObservedAt.UTC(), item.oldSrcKey, item.oldDstKey, item.nf.Protocol, dstPortVal); delErr != nil {
+				_ = tx.Rollback(ctx)
+				return reconciled, delErr
+			}
+		}
+
+		_, err := tx.Exec(ctx, `
 			UPDATE normalized_flows
 			SET src_endpoint_type = $2, dst_endpoint_type = $3,
 			    src_namespace = $4, dst_namespace = $5,
@@ -412,7 +498,8 @@ func (e *Engine) ReconcileUnresolved(ctx context.Context) (int, error) {
 			    src_workload_kind = $12, src_workload_name = $13,
 			    dst_workload_kind = $14, dst_workload_name = $15,
 			    src_endpoint_key = $16, dst_endpoint_key = $17,
-			    src_identity_status = $18, dst_identity_status = $19
+			    src_identity_status = $18, dst_identity_status = $19,
+			    aggregated_at = CASE WHEN $20 THEN NULL ELSE aggregated_at END
 			WHERE id = $1
 		`, item.id,
 			item.nf.Source.EndpointType, item.nf.Destination.EndpointType,
@@ -423,8 +510,13 @@ func (e *Engine) ReconcileUnresolved(ctx context.Context) (int, error) {
 			item.nf.Source.WorkloadKind, item.nf.Source.WorkloadName,
 			item.nf.Destination.WorkloadKind, item.nf.Destination.WorkloadName,
 			item.nf.Source.EndpointKey, item.nf.Destination.EndpointKey,
-			item.nf.Source.IdentityStatus, item.nf.Destination.IdentityStatus)
+			item.nf.Source.IdentityStatus, item.nf.Destination.IdentityStatus,
+			resetAgg)
 		if err != nil {
+			_ = tx.Rollback(ctx)
+			return reconciled, err
+		}
+		if err := tx.Commit(ctx); err != nil {
 			return reconciled, err
 		}
 		reconciled++
@@ -533,21 +625,26 @@ func (e *Engine) RunRetention(ctx context.Context) (RetentionResult, error) {
 			WHERE cluster_id = $1 AND collected_at < $2 AND event_kind = 'flow' AND normalized_at IS NULL
 		`, e.opts.ClusterID, cutoff).Scan(&res.UnprocessedRawGaps)
 
-		tag, err := e.store.Pool().Exec(ctx, `
-			WITH victims AS (
-				SELECT id FROM network_events
-				WHERE cluster_id = $1
-				  AND collected_at < $2
-				  AND (normalized_at IS NOT NULL OR event_kind <> 'flow')
-				ORDER BY id ASC
-				LIMIT $3
-			)
-			DELETE FROM network_events WHERE id IN (SELECT id FROM victims)
-		`, e.opts.ClusterID, cutoff, limit)
-		if err != nil {
-			return res, fmt.Errorf("retention network_events: %w", err)
+		for pass := 0; pass < 3; pass++ {
+			tag, err := e.store.Pool().Exec(ctx, `
+				WITH victims AS (
+					SELECT id FROM network_events
+					WHERE cluster_id = $1
+					  AND collected_at < $2
+					  AND (normalized_at IS NOT NULL OR event_kind <> 'flow')
+					ORDER BY id ASC
+					LIMIT $3
+				)
+				DELETE FROM network_events WHERE id IN (SELECT id FROM victims)
+			`, e.opts.ClusterID, cutoff, limit)
+			if err != nil {
+				return res, fmt.Errorf("retention network_events: %w", err)
+			}
+			res.RawDeleted += tag.RowsAffected()
+			if tag.RowsAffected() < int64(limit) {
+				break
+			}
 		}
-		res.RawDeleted = tag.RowsAffected()
 	}
 
 	if e.opts.Retention.NormalizedFlows > 0 {
@@ -557,21 +654,26 @@ func (e *Engine) RunRetention(ctx context.Context) (RetentionResult, error) {
 			WHERE cluster_id = $1 AND observed_at < $2 AND aggregated_at IS NULL
 		`, e.opts.ClusterID, cutoff).Scan(&res.UnaggregatedFlowGaps)
 
-		tag, err := e.store.Pool().Exec(ctx, `
-			WITH victims AS (
-				SELECT id FROM normalized_flows
-				WHERE cluster_id = $1
-				  AND observed_at < $2
-				  AND aggregated_at IS NOT NULL
-				ORDER BY id ASC
-				LIMIT $3
-			)
-			DELETE FROM normalized_flows WHERE id IN (SELECT id FROM victims)
-		`, e.opts.ClusterID, cutoff, limit)
-		if err != nil {
-			return res, fmt.Errorf("retention normalized_flows: %w", err)
+		for pass := 0; pass < 3; pass++ {
+			tag, err := e.store.Pool().Exec(ctx, `
+				WITH victims AS (
+					SELECT id FROM normalized_flows
+					WHERE cluster_id = $1
+					  AND observed_at < $2
+					  AND aggregated_at IS NOT NULL
+					ORDER BY id ASC
+					LIMIT $3
+				)
+				DELETE FROM normalized_flows WHERE id IN (SELECT id FROM victims)
+			`, e.opts.ClusterID, cutoff, limit)
+			if err != nil {
+				return res, fmt.Errorf("retention normalized_flows: %w", err)
+			}
+			res.NormalizedDeleted += tag.RowsAffected()
+			if tag.RowsAffected() < int64(limit) {
+				break
+			}
 		}
-		res.NormalizedDeleted = tag.RowsAffected()
 	}
 
 	if e.opts.Retention.CommunicationEdges > 0 {
@@ -639,6 +741,42 @@ func (e *Engine) RunRetention(ctx context.Context) (RetentionResult, error) {
 				"resource_history_deleted": res.ResourceHistoryDeleted,
 			},
 		})
+	}
+
+	// Monitor database storage consumption against the configured PVC volume budget.
+	var dbBytes int64
+	if sizeErr := e.store.Pool().QueryRow(ctx, `SELECT pg_database_size(current_database())`).Scan(&dbBytes); sizeErr == nil {
+		res.DatabaseSizeBytes = dbBytes
+		budgetBytes := e.opts.Retention.StorageBudgetMB * 1024 * 1024
+		if budgetBytes > 0 {
+			res.StorageUsagePct = (float64(dbBytes) / float64(budgetBytes)) * 100.0
+			switch {
+			case res.StorageUsagePct >= float64(e.opts.Retention.StorageCriticalPct):
+				res.StorageStatus = "critical"
+				_ = e.store.RecordHealth(ctx, postgres.HealthRecord{
+					ClusterID: e.opts.ClusterID,
+					Component: "retention",
+					EventType: "storage_critical",
+					Severity:  "error",
+					Count:     1,
+					Message:   fmt.Sprintf("PostgreSQL storage usage %.1f%% exceeds critical threshold (%d%% of %d MiB budget)", res.StorageUsagePct, e.opts.Retention.StorageCriticalPct, e.opts.Retention.StorageBudgetMB),
+					Details:   map[string]any{"database_size_bytes": dbBytes, "budget_bytes": budgetBytes, "usage_pct": res.StorageUsagePct},
+				})
+			case res.StorageUsagePct >= float64(e.opts.Retention.StorageWarnPct):
+				res.StorageStatus = "warning"
+				_ = e.store.RecordHealth(ctx, postgres.HealthRecord{
+					ClusterID: e.opts.ClusterID,
+					Component: "retention",
+					EventType: "storage_warning",
+					Severity:  "warn",
+					Count:     1,
+					Message:   fmt.Sprintf("PostgreSQL storage usage %.1f%% exceeds warning threshold (%d%% of %d MiB budget)", res.StorageUsagePct, e.opts.Retention.StorageWarnPct, e.opts.Retention.StorageBudgetMB),
+					Details:   map[string]any{"database_size_bytes": dbBytes, "budget_bytes": budgetBytes, "usage_pct": res.StorageUsagePct},
+				})
+			default:
+				res.StorageStatus = "ok"
+			}
+		}
 	}
 
 	e.retentionRuns.Add(1)

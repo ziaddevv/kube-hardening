@@ -34,16 +34,20 @@ const (
 	DefaultPostgresBatchSize      = 128
 	DefaultPostgresFlushInterval  = 250 * time.Millisecond
 	DefaultProcessingInterval     = 2 * time.Second
-	DefaultRetentionRaw           = 7 * 24 * time.Hour
-	DefaultRetentionNormalized    = 7 * 24 * time.Hour
-	DefaultRetentionEdges         = 30 * 24 * time.Hour
-	DefaultRetentionHistory       = 30 * 24 * time.Hour
-	DefaultRetentionInterval      = 1 * time.Hour
-	DefaultLogLevel               = "info"
-	DefaultBackoffInitial         = 1 * time.Second
-	DefaultBackoffMax             = 30 * time.Second
-	DefaultDialTimeout            = 10 * time.Second
-	DefaultK8sResyncPeriod        = 5 * time.Minute
+	// Realistic defaults sized for the local 2 GiB PostgreSQL PVC (~50 flows/s -> ~440 MB/h raw, ~190 MB/h normalized).
+	DefaultRetentionRaw        = 1 * time.Hour
+	DefaultRetentionNormalized = 2 * time.Hour
+	DefaultRetentionEdges      = 7 * 24 * time.Hour
+	DefaultRetentionHistory    = 7 * 24 * time.Hour
+	DefaultRetentionInterval   = 5 * time.Minute
+	DefaultStorageBudgetMB     = 2048
+	DefaultStorageWarnPct      = 70
+	DefaultStorageCriticalPct  = 85
+	DefaultLogLevel            = "info"
+	DefaultBackoffInitial      = 1 * time.Second
+	DefaultBackoffMax          = 30 * time.Second
+	DefaultDialTimeout         = 10 * time.Second
+	DefaultK8sResyncPeriod     = 5 * time.Minute
 )
 
 // Config holds all runtime configuration for the collector service.
@@ -85,6 +89,9 @@ type Config struct {
 	RetentionEdges           time.Duration `json:"retention_edges"`
 	RetentionResourceHistory time.Duration `json:"retention_resource_history"`
 	RetentionInterval        time.Duration `json:"retention_interval"`
+	StorageBudgetMB          int64         `json:"storage_budget_mb"`
+	StorageWarnPct           int           `json:"storage_warn_pct"`
+	StorageCriticalPct       int           `json:"storage_critical_pct"`
 
 	OutputDir          string        `json:"output_dir"`
 	OutputMaxFileBytes int64         `json:"output_max_file_bytes"`
@@ -125,6 +132,9 @@ func Defaults() Config {
 		RetentionEdges:           DefaultRetentionEdges,
 		RetentionResourceHistory: DefaultRetentionHistory,
 		RetentionInterval:        DefaultRetentionInterval,
+		StorageBudgetMB:          DefaultStorageBudgetMB,
+		StorageWarnPct:           DefaultStorageWarnPct,
+		StorageCriticalPct:       DefaultStorageCriticalPct,
 		OutputDir:                DefaultOutputDir,
 		OutputMaxFileBytes:       DefaultMaxFileBytes,
 		OutputQueueSize:          DefaultQueueSize,
@@ -213,6 +223,9 @@ func Load(args []string) (Config, error) {
 	fs.DurationVar(&cfg.RetentionEdges, "retention-edges", cfg.RetentionEdges, "Retention duration for communication_edges")
 	fs.DurationVar(&cfg.RetentionResourceHistory, "retention-resource-history", cfg.RetentionResourceHistory, "Retention duration for resource_history")
 	fs.DurationVar(&cfg.RetentionInterval, "retention-interval", cfg.RetentionInterval, "Interval between bounded retention cleanup passes")
+	fs.Int64Var(&cfg.StorageBudgetMB, "storage-budget-mb", cfg.StorageBudgetMB, "Configured PostgreSQL volume budget in MiB for capacity warnings")
+	fs.IntVar(&cfg.StorageWarnPct, "storage-warn-pct", cfg.StorageWarnPct, "PostgreSQL storage warning threshold percentage")
+	fs.IntVar(&cfg.StorageCriticalPct, "storage-critical-pct", cfg.StorageCriticalPct, "PostgreSQL storage critical threshold percentage")
 	fs.StringVar(&cfg.OutputDir, "output-dir", cfg.OutputDir, "Directory for local JSONL and snapshot output")
 	fs.Int64Var(&cfg.OutputMaxFileBytes, "max-file-bytes", cfg.OutputMaxFileBytes, "Maximum bytes per JSONL file before single-file rotation")
 	fs.IntVar(&cfg.OutputQueueSize, "queue-size", cfg.OutputQueueSize, "Bounded output queue capacity")
@@ -560,6 +573,15 @@ func applyEnv(cfg *Config) error {
 		return err
 	}
 	if err := setDuration("RETENTION_INTERVAL", &cfg.RetentionInterval); err != nil {
+		return err
+	}
+	if err := setInt64("DB_STORAGE_BUDGET_MB", &cfg.StorageBudgetMB); err != nil {
+		return err
+	}
+	if err := setInt("DB_STORAGE_WARN_PCT", &cfg.StorageWarnPct); err != nil {
+		return err
+	}
+	if err := setInt("DB_STORAGE_CRITICAL_PCT", &cfg.StorageCriticalPct); err != nil {
 		return err
 	}
 	if err := setDuration("HUBBLE_BACKOFF_INITIAL", &cfg.HubbleBackoffInit); err != nil {
