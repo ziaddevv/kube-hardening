@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: api-config
+  namespace: kube-hardening
+  labels:
+    app.kubernetes.io/name: api
+    app.kubernetes.io/part-of: kube-hardening
+data:
+  API_LISTEN_ADDR: ":8081"
+  CLUSTER_ID: "security-lab"
+  API_CORS_ORIGINS: "http://localhost:3000,http://localhost:5173,http://127.0.0.1:3000,http://127.0.0.1:5173"
+  PG_MAX_CONNS: "10"
+  DB_STORAGE_BUDGET_MB: "2048"
+  DB_STORAGE_WARN_PCT: "70"
+  DB_STORAGE_CRITICAL_PCT: "85"
+  LOG_LEVEL: "info"

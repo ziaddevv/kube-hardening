@@ -3,9 +3,10 @@ include infrastructure/versions.env
 export
 
 .PHONY: help setup verify collect-samples teardown \
-        port-forward-frontend port-forward-argocd port-forward-hubble port-forward-postgres argocd-password \
+        port-forward-frontend port-forward-argocd port-forward-hubble port-forward-postgres port-forward-api argocd-password \
         postgres-deploy postgres-dsn context-export context-eval \
-        collector-test collector-test-postgres collector-build collector-run collector-run-postgres collector-docker collector-deploy collector-undeploy
+        collector-test collector-test-postgres collector-build collector-run collector-run-postgres collector-docker collector-deploy collector-undeploy \
+        api-build api-run api-test api-docker api-deploy api-undeploy
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-26s\033[0m %s\n", $$1, $$2}'
@@ -73,6 +74,41 @@ collector-deploy: ## Deploy the collector with read-only RBAC into the kube-hard
 
 collector-undeploy: ## Remove the in-cluster collector deployment and RBAC
 	kubectl --context $(KUBE_CONTEXT) delete -f deployments/collector/ --ignore-not-found
+
+api-build: ## Build the read-only REST API binary locally
+	cd collector && go build -o bin/api ./cmd/api
+
+api-run: ## Run the read-only REST API locally on :8081 (requires port-forward-postgres on :5432)
+	@PASS=$$(kubectl --context $(KUBE_CONTEXT) -n $(KUBE_HARDENING_NAMESPACE) get secret postgres-api-credentials -o jsonpath='{.data.RO_DB_PASSWORD}' | base64 -d); \
+	cd collector && DATABASE_URL="postgres://$(POSTGRES_RO_USER):$${PASS}@127.0.0.1:5432/$(POSTGRES_DB)?sslmode=disable" \
+	go run ./cmd/api --listen-addr :8081 --cluster-id $(KIND_CLUSTER_NAME)
+
+api-test: ## Run API unit and read-only PostgreSQL integration tests (requires port-forward-postgres on :5432)
+	@APP_PASS=$$(kubectl --context $(KUBE_CONTEXT) -n $(KUBE_HARDENING_NAMESPACE) get secret postgres-credentials -o jsonpath='{.data.APP_DB_PASSWORD}' | base64 -d); \
+	RO_PASS=$$(kubectl --context $(KUBE_CONTEXT) -n $(KUBE_HARDENING_NAMESPACE) get secret postgres-api-credentials -o jsonpath='{.data.RO_DB_PASSWORD}' | base64 -d); \
+	cd collector && \
+	TEST_POSTGRES_DSN="postgres://$(POSTGRES_APP_USER):$${APP_PASS}@127.0.0.1:5432/$(POSTGRES_DB)?sslmode=disable" \
+	TEST_POSTGRES_RO_DSN="postgres://$(POSTGRES_RO_USER):$${RO_PASS}@127.0.0.1:5432/$(POSTGRES_DB)?sslmode=disable" \
+	go test -race -v ./internal/api/...
+
+api-docker: ## Build API Docker image (v0.1.0) and load it into the security-lab kind cluster
+	docker build -f collector/Dockerfile.api -t kube-hardening/api:v0.1.0 ./collector
+	@if ! kind load docker-image kube-hardening/api:v0.1.0 --name $(KIND_CLUSTER_NAME); then \
+		echo "kind load failed (e.g. kind v0.32 vs containerd config v4); importing via ctr into kind nodes..."; \
+		for node in $$(kind get nodes --name $(KIND_CLUSTER_NAME)); do \
+			docker save kube-hardening/api:v0.1.0 | docker exec -i "$$node" ctr --namespace=k8s.io images import --digests -; \
+		done; \
+	fi
+
+api-deploy: ## Deploy the read-only REST API into kube-hardening namespace
+	kubectl --context $(KUBE_CONTEXT) apply -f deployments/api/
+	kubectl --context $(KUBE_CONTEXT) -n $(KUBE_HARDENING_NAMESPACE) rollout status deployment/api --timeout=2m
+
+api-undeploy: ## Remove the in-cluster API deployment
+	kubectl --context $(KUBE_CONTEXT) delete -f deployments/api/ --ignore-not-found
+
+port-forward-api: ## Forward read-only REST API to http://localhost:8081
+	kubectl --context $(KUBE_CONTEXT) -n $(KUBE_HARDENING_NAMESPACE) port-forward svc/api 8081:8081
 
 port-forward-frontend: ## Forward Online Boutique frontend to http://localhost:8080
 	kubectl --context $(KUBE_CONTEXT) -n $(ONLINE_BOUTIQUE_NAMESPACE) port-forward svc/frontend 8080:80
