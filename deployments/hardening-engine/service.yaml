@@ -1,0 +1,18 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: hardening-engine
+  namespace: kube-hardening
+  labels:
+    app.kubernetes.io/name: hardening-engine
+    app.kubernetes.io/part-of: kube-hardening
+    app.kubernetes.io/component: ai-engine
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: hardening-engine
+  ports:
+    - name: http
+      port: 8082
+      targetPort: http
+      protocol: TCP

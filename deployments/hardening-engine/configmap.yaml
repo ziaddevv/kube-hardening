@@ -1,0 +1,26 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hardening-engine-config
+  namespace: kube-hardening
+  labels:
+    app.kubernetes.io/name: hardening-engine
+    app.kubernetes.io/part-of: kube-hardening
+    app.kubernetes.io/component: ai-engine
+data:
+  LLM_PROVIDER: "openai"
+  LLM_MODEL: "gpt-6.2-sol"
+  OPENAI_BASE_URL: "https://agentrouter.org/v1"
+  LLM_REASONING_EFFORT: "high"
+  LLM_USER_AGENT: "codex_cli_rs/0.77.0"
+  LLM_ORIGINATOR: "codex_cli_rs"
+  LLM_STORE_RESPONSES: "false"
+  LLM_MAX_TOOL_CALLS: "10"
+  LLM_MAX_OUTPUT_TOKENS: "6000"
+  LLM_TIMEOUT_SECONDS: "120"
+  LLM_MAX_CONCURRENT_ANALYSES: "1"
+  ARGUS_API_BASE_URL: "http://api.kube-hardening.svc.cluster.local:8081"
+  DEFAULT_CLUSTER_ID: "security-lab"
+  AI_DB_SCHEMA: "argus_ai"
+  AI_CORS_ORIGINS: "http://localhost:3000,http://localhost:5173,http://127.0.0.1:3000,http://127.0.0.1:5173"
+  LOG_LEVEL: "INFO"

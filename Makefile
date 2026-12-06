@@ -7,7 +7,8 @@ export
         postgres-deploy postgres-dsn context-export context-eval \
         collector-test collector-test-postgres collector-build collector-run collector-run-postgres collector-docker collector-deploy collector-undeploy \
         api-build api-run api-test api-docker api-deploy api-undeploy \
-        frontend-install frontend-dev frontend-build frontend-test frontend-docker frontend-deploy frontend-undeploy
+        frontend-install frontend-dev frontend-build frontend-test frontend-docker frontend-deploy frontend-undeploy \
+        ai-install ai-test ai-test-postgres ai-run ai-dsn ai-docker ai-deploy ai-undeploy port-forward-ai
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-26s\033[0m %s\n", $$1, $$2}'
@@ -123,12 +124,12 @@ frontend-build: ## Typecheck and build production frontend bundle
 frontend-test: ## Run frontend Vitest unit and component tests
 	cd frontend && npm test
 
-frontend-docker: ## Build frontend Docker image (v0.1.0) and load it into the security-lab kind cluster
-	docker build -t kube-hardening/frontend:v0.1.0 ./frontend
-	@if ! kind load docker-image kube-hardening/frontend:v0.1.0 --name $(KIND_CLUSTER_NAME); then \
+frontend-docker: ## Build frontend Docker image (v0.2.0) and load it into the security-lab kind cluster
+	docker build -t kube-hardening/frontend:v0.2.0 ./frontend
+	@if ! kind load docker-image kube-hardening/frontend:v0.2.0 --name $(KIND_CLUSTER_NAME); then \
 		echo "kind load failed (e.g. kind v0.32 vs containerd config v4); importing via ctr into kind nodes..."; \
 		for node in $$(kind get nodes --name $(KIND_CLUSTER_NAME)); do \
-			docker save kube-hardening/frontend:v0.1.0 | docker exec -i "$$node" ctr --namespace=k8s.io images import --digests -; \
+			docker save kube-hardening/frontend:v0.2.0 | docker exec -i "$$node" ctr --namespace=k8s.io images import --digests -; \
 		done; \
 	fi
 
@@ -138,6 +139,44 @@ frontend-deploy: ## Deploy the frontend dashboard into kube-hardening namespace
 
 frontend-undeploy: ## Remove the in-cluster frontend dashboard deployment
 	kubectl --context $(KUBE_CONTEXT) delete -f deployments/frontend/ --ignore-not-found
+
+ai-install: ## Sync Python 3.12 hardening-engine virtualenv via uv
+	cd hardening-engine && uv sync --python 3.12
+
+ai-test: ## Run hardening-engine Pytest unit, workflow, and security tests (mocked LLM)
+	cd hardening-engine && uv run pytest -v
+
+ai-test-postgres: ## Run hardening-engine Pytest suite with live PostgreSQL argus_ai persistence (requires port-forward on :5432)
+	@PASS=$$(kubectl --context $(KUBE_CONTEXT) -n $(KUBE_HARDENING_NAMESPACE) get secret postgres-ai-credentials -o jsonpath='{.data.AI_DB_PASSWORD}' | base64 -d); \
+	cd hardening-engine && TEST_AI_DATABASE_URL="postgres://$(POSTGRES_AI_USER):$${PASS}@127.0.0.1:5432/$(POSTGRES_DB)?sslmode=disable" uv run pytest -v
+
+ai-dsn: ## Print the local port-forwarded AI PostgreSQL DSN (never commit this value)
+	@PASS=$$(kubectl --context $(KUBE_CONTEXT) -n $(KUBE_HARDENING_NAMESPACE) get secret postgres-ai-credentials -o jsonpath='{.data.AI_DB_PASSWORD}' | base64 -d); \
+	echo "postgres://$(POSTGRES_AI_USER):$${PASS}@127.0.0.1:5432/$(POSTGRES_DB)?sslmode=disable"
+
+ai-run: ## Run hardening-engine locally on :8082 (requires port-forward-api on :8081 and port-forward-postgres on :5432)
+	@PASS=$$(kubectl --context $(KUBE_CONTEXT) -n $(KUBE_HARDENING_NAMESPACE) get secret postgres-ai-credentials -o jsonpath='{.data.AI_DB_PASSWORD}' | base64 -d); \
+	cd hardening-engine && AI_DATABASE_URL="postgres://$(POSTGRES_AI_USER):$${PASS}@127.0.0.1:5432/$(POSTGRES_DB)?sslmode=disable" \
+	ARGUS_API_BASE_URL="http://127.0.0.1:8081" uv run uvicorn app.main:app --host 127.0.0.1 --port 8082
+
+ai-docker: ## Build hardening-engine Docker image (v0.1.0) and load it into the security-lab kind cluster
+	docker build -t kube-hardening/hardening-engine:v0.1.0 ./hardening-engine
+	@if ! kind load docker-image kube-hardening/hardening-engine:v0.1.0 --name $(KIND_CLUSTER_NAME); then \
+		echo "kind load failed (e.g. kind v0.32 vs containerd config v4); importing via ctr into kind nodes..."; \
+		for node in $$(kind get nodes --name $(KIND_CLUSTER_NAME)); do \
+			docker save kube-hardening/hardening-engine:v0.1.0 | docker exec -i "$$node" ctr --namespace=k8s.io images import --digests -; \
+		done; \
+	fi
+
+ai-deploy: ## Deploy the hardening-engine service into kube-hardening namespace
+	kubectl --context $(KUBE_CONTEXT) apply -f deployments/hardening-engine/
+	kubectl --context $(KUBE_CONTEXT) -n $(KUBE_HARDENING_NAMESPACE) rollout status deployment/hardening-engine --timeout=2m
+
+ai-undeploy: ## Remove the in-cluster hardening-engine deployment
+	kubectl --context $(KUBE_CONTEXT) delete -f deployments/hardening-engine/ --ignore-not-found
+
+port-forward-ai: ## Forward hardening-engine API to http://localhost:8082
+	kubectl --context $(KUBE_CONTEXT) -n $(KUBE_HARDENING_NAMESPACE) port-forward svc/hardening-engine 8082:8082
 
 port-forward-frontend: ## Forward custom security dashboard to http://localhost:3000
 	kubectl --context $(KUBE_CONTEXT) -n $(KUBE_HARDENING_NAMESPACE) port-forward svc/frontend 3000:3000
