@@ -28,7 +28,7 @@ func TestPostgresEndToEndPersistenceProcessingAndRetention(t *testing.T) {
 	if err != nil {
 		t.Fatalf("postgres.Open: %v", err)
 	}
-	defer store.Close()
+	t.Cleanup(store.Close)
 
 	// 1. Migrations must be idempotent across restarts.
 	if err := store.Migrate(ctx); err != nil {
@@ -43,7 +43,9 @@ func TestPostgresEndToEndPersistenceProcessingAndRetention(t *testing.T) {
 		cleanCtx, cleanCancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cleanCancel()
 		for _, tbl := range []string{"communication_edges", "normalized_flows", "network_events", "workloads", "pod_ip_history", "resource_history", "resources", "collection_health"} {
-			_, _ = store.Pool().Exec(cleanCtx, "DELETE FROM "+tbl+" WHERE cluster_id = $1", clusterID)
+			if _, err := store.Pool().Exec(cleanCtx, "DELETE FROM "+tbl+" WHERE cluster_id = $1", clusterID); err != nil {
+				t.Errorf("cleanup %s for %s: %v", tbl, clusterID, err)
+			}
 		}
 	})
 

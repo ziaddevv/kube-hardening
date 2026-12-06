@@ -124,7 +124,7 @@ func TestAPIEndToEndWithReadOnlyPostgresRole(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open write postgres: %v", err)
 	}
-	defer writeStore.Close()
+	t.Cleanup(writeStore.Close)
 	if err := writeStore.Migrate(ctx); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
@@ -134,7 +134,9 @@ func TestAPIEndToEndWithReadOnlyPostgresRole(t *testing.T) {
 		cleanCtx, cleanCancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cleanCancel()
 		for _, tbl := range []string{"communication_edges", "normalized_flows", "network_events", "workloads", "pod_ip_history", "resource_history", "resources", "collection_health"} {
-			_, _ = writeStore.Pool().Exec(cleanCtx, "DELETE FROM "+tbl+" WHERE cluster_id = $1", clusterID)
+			if _, err := writeStore.Pool().Exec(cleanCtx, "DELETE FROM "+tbl+" WHERE cluster_id = $1", clusterID); err != nil {
+				t.Errorf("cleanup %s for %s: %v", tbl, clusterID, err)
+			}
 		}
 	})
 
