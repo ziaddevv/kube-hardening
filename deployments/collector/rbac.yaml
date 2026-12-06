@@ -1,0 +1,68 @@
+# Least-privilege read-only RBAC for the kube-hardening collector.
+# Explicitly grants ONLY get/list/watch on selected workload, networking, and
+# Cilium policy/endpoint resources.
+#
+# Explicitly NOT granted:
+#   - secrets
+#   - configmaps (contents are not retrieved by default)
+#   - pods/exec, pods/attach, pods/portforward
+#   - any mutating verb (create, update, patch, delete)
+#   - wildcard resources or API groups
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kube-hardening-collector
+  labels:
+    app.kubernetes.io/name: collector
+    app.kubernetes.io/part-of: kube-hardening
+rules:
+  - apiGroups: [""]
+    resources:
+      - namespaces
+      - nodes
+      - pods
+      - services
+      - serviceaccounts
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources:
+      - deployments
+      - replicasets
+      - statefulsets
+      - daemonsets
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["batch"]
+    resources:
+      - jobs
+      - cronjobs
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["discovery.k8s.io"]
+    resources:
+      - endpointslices
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["networking.k8s.io"]
+    resources:
+      - networkpolicies
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["cilium.io"]
+    resources:
+      - ciliumnetworkpolicies
+      - ciliumclusterwidenetworkpolicies
+      - ciliumendpoints
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kube-hardening-collector
+  labels:
+    app.kubernetes.io/name: collector
+    app.kubernetes.io/part-of: kube-hardening
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: kube-hardening-collector
+subjects:
+  - kind: ServiceAccount
+    name: collector
+    namespace: kube-hardening

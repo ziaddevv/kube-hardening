@@ -1,0 +1,18 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: collector-config
+  namespace: kube-hardening
+  labels:
+    app.kubernetes.io/name: collector
+    app.kubernetes.io/part-of: kube-hardening
+data:
+  CLUSTER_ID: "security-lab"
+  EXECUTION_MODE: "in-cluster"
+  HUBBLE_ADDRESS: "hubble-relay.kube-system.svc.cluster.local:80"
+  HUBBLE_INSECURE: "true"
+  INCLUDE_CONFIGMAP_METADATA: "false"
+  OUTPUT_DIR: "/var/lib/kube-hardening/runtime"
+  OUTPUT_MAX_FILE_BYTES: "10485760"
+  OUTPUT_QUEUE_SIZE: "2048"
+  LOG_LEVEL: "info"
