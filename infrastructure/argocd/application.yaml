@@ -1,0 +1,44 @@
+# Declarative Argo CD Application managing Google Online Boutique (microservices-demo).
+# Uses the pinned upstream Helm chart at release v0.10.7 so no fork or remote repo push is needed.
+# Local kind adaptation: disables the external LoadBalancer service (frontend-external) so the
+# application reports Healthy in Argo CD without a cloud LB controller; access frontend via
+# kubectl port-forward -n boutique svc/frontend 8080:80.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: online-boutique
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/GoogleCloudPlatform/microservices-demo.git
+    targetRevision: v0.10.7
+    path: helm-chart
+    helm:
+      releaseName: online-boutique
+      valuesObject:
+        frontend:
+          externalService: false
+          platform: local
+        loadGenerator:
+          create: true
+          checkFrontendInitContainer: true
+        networkPolicies:
+          create: false
+        cartDatabase:
+          type: redis
+          inClusterRedis:
+            create: true
+            publicRepository: true
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: boutique
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
