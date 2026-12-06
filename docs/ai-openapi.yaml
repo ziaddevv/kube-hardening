@@ -1,0 +1,924 @@
+openapi: 3.0.3
+info:
+  title: Argus Hardening Engine API
+  version: 0.1.0
+  description: |
+    Advisory-only AI security hardening API for the Argus Kubernetes Security Hardening Platform (Phase 6).
+
+    The Hardening Engine orchestrates LangGraph workflows backed by a configurable LLM provider
+    (default: OpenAI Responses API at `https://agentrouter.org/v1`, model `gpt-6.2-sol`, `store=false`)
+    using 19 strictly read-only Argus REST API tools.
+
+    **Safety Boundaries**:
+    - Never creates, modifies, deletes, or enforces Kubernetes resources.
+    - No direct Kubernetes API access (`automountServiceAccountToken: false`).
+    - Persists runs, recommendations, tool-call audits, baselines, and drift events exclusively in the
+      isolated PostgreSQL schema `argus_ai` (`kube_hardening_ai` role, zero access to `public.*`).
+    - All LLM invocations require explicit user confirmation (`confirm_cloud_submission: true`).
+servers:
+  - url: http://localhost:8082
+    description: Local or port-forwarded Hardening Engine service
+  - url: http://localhost:3000
+    description: Argus Dashboard Nginx reverse proxy (`/api/v1/ai/*`)
+tags:
+  - name: Health
+    description: Liveness, readiness, and AI engine configuration status
+  - name: Analyses
+    description: User-triggered async LangGraph hardening workflows
+  - name: Recommendations
+    description: Advisory-only policy recommendations and human review tracking
+  - name: Baselines & Drift
+    description: Deterministic communication baselines and drift detection
+
+paths:
+  /healthz:
+    get:
+      tags: [Health]
+      summary: Liveness probe
+      operationId: healthz
+      responses:
+        "200":
+          description: Service process is alive
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: ok }
+                  time: { type: string, format: date-time }
+
+  /readyz:
+    get:
+      tags: [Health]
+      summary: Readiness probe (verifies isolated argus_ai PostgreSQL connectivity)
+      operationId: readyz
+      responses:
+        "200":
+          description: Database connected and service ready
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: ready }
+                  database: { type: string, example: connected }
+                  time: { type: string, format: date-time }
+        "503":
+          description: Isolated AI PostgreSQL schema unreachable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/v1/ai/status:
+    get:
+      tags: [Health]
+      summary: Inspect Hardening Engine readiness, model configuration, and privacy notices
+      description: "Never exposes API keys or credentials. Reports provider_configured=false and operational=false when OPENAI_API_KEY is unset."
+      operationId: getAiStatus
+      responses:
+        "200":
+          description: Current Hardening Engine status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AIStatusResponse"
+
+  /api/v1/ai/analyses:
+    post:
+      tags: [Analyses]
+      summary: Trigger an explicit, user-confirmed asynchronous hardening analysis
+      operationId: createAnalysis
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAnalysisRequest"
+      responses:
+        "202":
+          description: Analysis queued for bounded async execution
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  analysis:
+                    $ref: "#/components/schemas/AnalysisRunRecord"
+        "400":
+          description: Invalid request or missing explicit cloud submission confirmation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Target drift event or workload not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Duplicate analysis already running for the same workload and workflow
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: LLM provider API key is not configured (`llm_provider_not_configured`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    get:
+      tags: [Analyses]
+      summary: List analysis runs
+      operationId: listAnalyses
+      parameters:
+        - name: cluster_id
+          in: query
+          schema: { type: string }
+        - name: workload_id
+          in: query
+          schema: { type: string, pattern: "^wl:\\d+$" }
+        - name: workflow
+          in: query
+          schema:
+            $ref: "#/components/schemas/WorkflowType"
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        "200":
+          description: List of analysis runs
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  analyses:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AnalysisRunRecord"
+                  total: { type: integer }
+
+  /api/v1/ai/analyses/{analysis_id}:
+    get:
+      tags: [Analyses]
+      summary: Get an analysis run with its ordered read-only tool call audit trail
+      operationId: getAnalysis
+      parameters:
+        - name: analysis_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Detailed analysis run record
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  analysis:
+                    $ref: "#/components/schemas/AnalysisRunRecord"
+        "404":
+          description: Analysis run not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/v1/ai/recommendations:
+    get:
+      tags: [Recommendations]
+      summary: List advisory-only policy recommendations
+      operationId: listRecommendations
+      parameters:
+        - name: cluster_id
+          in: query
+          schema: { type: string }
+        - name: workload_id
+          in: query
+          schema: { type: string, pattern: "^wl:\\d+$" }
+        - name: workflow
+          in: query
+          schema:
+            $ref: "#/components/schemas/WorkflowType"
+        - name: review_status
+          in: query
+          schema:
+            $ref: "#/components/schemas/ReviewStatus"
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        "200":
+          description: List of stored advisory recommendations
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  recommendations:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/RecommendationRecord"
+                  total: { type: integer }
+                  enforcement_notice: { type: string }
+
+  /api/v1/ai/recommendations/{recommendation_id}:
+    get:
+      tags: [Recommendations]
+      summary: Get a single recommendation including deterministic YAML, JSON, unified diff, and preliminary validation result
+      operationId: getRecommendation
+      parameters:
+        - name: recommendation_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Recommendation detail
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  recommendation:
+                    $ref: "#/components/schemas/RecommendationRecord"
+        "404":
+          description: Recommendation not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/v1/ai/recommendations/{recommendation_id}/review:
+    patch:
+      tags: [Recommendations]
+      summary: Record human review status and note in PostgreSQL (does NOT enforce in Kubernetes)
+      operationId: updateRecommendationReview
+      parameters:
+        - name: recommendation_id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateReviewRequest"
+      responses:
+        "200":
+          description: Human review decision saved to argus_ai
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  recommendation:
+                    $ref: "#/components/schemas/RecommendationRecord"
+                  enforcement_notice: { type: string }
+        "404":
+          description: Recommendation not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/v1/ai/baselines:
+    post:
+      tags: [Baselines & Drift]
+      summary: Capture an explicit deterministic communication baseline from observed Argus graph edges
+      description: Deterministic operation (zero LLM calls). Captures previously observed runtime behavior, not an automatically authorized allowlist.
+      operationId: createBaseline
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateBaselineRequest"
+      responses:
+        "201":
+          description: Communication baseline captured
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  baseline:
+                    $ref: "#/components/schemas/BaselineRecord"
+        "400":
+          description: Invalid baseline scope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: Upstream Argus read-only API error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    get:
+      tags: [Baselines & Drift]
+      summary: List stored communication baselines
+      operationId: listBaselines
+      parameters:
+        - name: cluster_id
+          in: query
+          schema: { type: string }
+        - name: namespace
+          in: query
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        "200":
+          description: Stored communication baselines
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  baselines:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/BaselineRecord"
+                  total: { type: integer }
+
+  /api/v1/ai/drift/check:
+    post:
+      tags: [Baselines & Drift]
+      summary: Deterministically compare current observed relationships against a stored baseline
+      description: Zero LLM calls. Flags new/changed relationships and records misleading-condition flags (telemetry gaps, coarse buckets, config changes, unresolved identities).
+      operationId: checkDrift
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DriftCheckRequest"
+      responses:
+        "200":
+          description: Drift comparison results
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  baseline_id: { type: string }
+                  detected_count: { type: integer }
+                  events:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/DriftEventRecord"
+                  notice: { type: string }
+        "404":
+          description: Baseline not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: Upstream Argus read-only API error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/v1/ai/drift/events:
+    get:
+      tags: [Baselines & Drift]
+      summary: List detected communication drift events
+      operationId: listDriftEvents
+      parameters:
+        - name: cluster_id
+          in: query
+          schema: { type: string }
+        - name: namespace
+          in: query
+          schema: { type: string }
+        - name: baseline_id
+          in: query
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 100 }
+      responses:
+        "200":
+          description: Detected communication drift events
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  events:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/DriftEventRecord"
+                  total: { type: integer }
+
+components:
+  schemas:
+    WorkflowType:
+      type: string
+      enum: [policy_creation, policy_refinement, drift_investigation]
+
+    AnalysisRunStatus:
+      type: string
+      enum: [queued, running, completed, insufficient_evidence, failed, cancelled, interrupted]
+
+    RecommendationAnalysisStatus:
+      type: string
+      enum:
+        - recommendation_generated
+        - no_changes_recommended
+        - insufficient_evidence
+        - analysis_failed
+        - validation_failed
+
+    ReviewStatus:
+      type: string
+      enum:
+        - pending_review
+        - reviewed
+        - accepted_for_future_enforcement
+        - rejected
+        - requires_additional_investigation
+
+    ObservationWindowInput:
+      type: object
+      properties:
+        window:
+          type: string
+          nullable: true
+          default: 15m
+          example: 15m
+        start:
+          type: string
+          format: date-time
+          nullable: true
+        end:
+          type: string
+          format: date-time
+          nullable: true
+
+    AIStatusResponse:
+      type: object
+      required:
+        - checked_at
+        - service_available
+        - database_connected
+        - argus_api_reachable
+        - provider
+        - model
+        - base_url
+        - provider_configured
+        - operational
+        - store_responses_disabled
+        - prompt_version
+        - active_analyses
+        - max_concurrent_analyses
+        - cloud_privacy_notice
+        - message
+      properties:
+        checked_at: { type: string, format: date-time }
+        service_available: { type: boolean }
+        database_connected: { type: boolean }
+        argus_api_reachable: { type: boolean }
+        provider: { type: string, example: openai }
+        model: { type: string, example: gpt-6.2-sol }
+        base_url: { type: string, example: https://agentrouter.org/v1 }
+        provider_configured: { type: boolean }
+        operational: { type: boolean }
+        store_responses_disabled: { type: boolean }
+        prompt_version: { type: string, example: v1.0.0-kubeguard-argus }
+        active_analyses: { type: integer }
+        max_concurrent_analyses: { type: integer }
+        cloud_privacy_notice: { type: string }
+        message: { type: string }
+
+    CreateAnalysisRequest:
+      type: object
+      required: [workflow, workload_id]
+      properties:
+        workflow:
+          $ref: "#/components/schemas/WorkflowType"
+        cluster_id:
+          type: string
+          default: security-lab
+        workload_id:
+          type: string
+          pattern: "^wl:\\d+$"
+          example: "wl:20"
+        observation_window:
+          $ref: "#/components/schemas/ObservationWindowInput"
+        target_policy_id:
+          type: string
+          nullable: true
+        drift_event_id:
+          type: string
+          nullable: true
+        confirm_cloud_submission:
+          type: boolean
+          default: true
+
+    UpdateReviewRequest:
+      type: object
+      required: [review_status]
+      properties:
+        review_status:
+          $ref: "#/components/schemas/ReviewStatus"
+        review_note:
+          type: string
+          maxLength: 1000
+          default: ""
+
+    EvidenceReference:
+      type: object
+      required: [ref_type, ref_id, summary]
+      properties:
+        ref_type:
+          type: string
+          enum:
+            - workload
+            - resource_version
+            - communication_edge
+            - flow_observation
+            - policy
+            - service
+            - collection_window
+            - drift_event
+        ref_id: { type: string }
+        summary: { type: string }
+
+    SecurityFinding:
+      type: object
+      required: [title, category, severity, description]
+      properties:
+        title: { type: string }
+        category:
+          type: string
+          enum:
+            - missing_isolation
+            - excessive_permission
+            - external_communication
+            - dropped_traffic
+            - configuration_mismatch
+            - communication_drift
+            - telemetry_limitation
+            - uncertain_dependency
+        severity:
+          type: string
+          enum: [info, low, medium, high]
+        description: { type: string }
+        evidence_ids:
+          type: array
+          items: { type: string }
+
+    PortSpec:
+      type: object
+      required: [protocol, port]
+      properties:
+        protocol:
+          type: string
+          enum: [TCP, UDP, SCTP]
+        port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+
+    PeerSelectorSpec:
+      type: object
+      required: [peer_type]
+      properties:
+        peer_type:
+          type: string
+          enum: [pod_selector, namespace_selector, ip_block, fqdn]
+        namespace: { type: string, nullable: true }
+        namespace_labels:
+          type: object
+          additionalProperties: { type: string }
+          nullable: true
+        pod_labels:
+          type: object
+          additionalProperties: { type: string }
+          nullable: true
+        cidr: { type: string, nullable: true }
+        except_cidrs:
+          type: array
+          items: { type: string }
+          nullable: true
+        fqdn: { type: string, nullable: true }
+        description: { type: string }
+
+    StructuredPolicyRule:
+      type: object
+      required: [direction, rationale]
+      properties:
+        direction:
+          type: string
+          enum: [ingress, egress]
+        peers:
+          type: array
+          items:
+            $ref: "#/components/schemas/PeerSelectorSpec"
+        ports:
+          type: array
+          items:
+            $ref: "#/components/schemas/PortSpec"
+        rationale: { type: string }
+        evidence_ids:
+          type: array
+          items: { type: string }
+
+    ValidationCheckItem:
+      type: object
+      required: [check, passed, severity, message]
+      properties:
+        check: { type: string }
+        passed: { type: boolean }
+        severity:
+          type: string
+          enum: [info, warning, error]
+        message: { type: string }
+
+    ValidationResult:
+      type: object
+      required: [valid, preliminary_notice, errors, warnings, checks]
+      properties:
+        valid: { type: boolean }
+        preliminary_notice: { type: string }
+        errors:
+          type: array
+          items: { type: string }
+        warnings:
+          type: array
+          items: { type: string }
+        checks:
+          type: array
+          items:
+            $ref: "#/components/schemas/ValidationCheckItem"
+
+    ToolCallAuditRecord:
+      type: object
+      required: [sequence_no, tool_name, status, duration_ms, created_at]
+      properties:
+        sequence_no: { type: integer }
+        tool_name: { type: string }
+        sanitized_args: { type: object, additionalProperties: true }
+        status:
+          type: string
+          enum: [ok, error, denied]
+        evidence_references:
+          type: array
+          items: { type: string }
+        result_summary: { type: string }
+        duration_ms: { type: integer }
+        error_message: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+
+    AnalysisRunRecord:
+      type: object
+      required:
+        - analysis_id
+        - workflow
+        - cluster_id
+        - workload_id
+        - model_provider
+        - model_name
+        - prompt_version
+        - status
+        - progress_stage
+        - created_at
+        - updated_at
+      properties:
+        analysis_id: { type: string }
+        workflow:
+          $ref: "#/components/schemas/WorkflowType"
+        cluster_id: { type: string }
+        workload_id: { type: string }
+        workload_namespace: { type: string }
+        workload_name: { type: string }
+        observation_window: { type: object, additionalProperties: true }
+        target_policy_id: { type: string, nullable: true }
+        drift_event_id: { type: string, nullable: true }
+        model_provider: { type: string }
+        model_name: { type: string }
+        prompt_version: { type: string }
+        status:
+          $ref: "#/components/schemas/AnalysisRunStatus"
+        progress_stage: { type: string }
+        progress_detail: { type: string }
+        started_at: { type: string, format: date-time, nullable: true }
+        completed_at: { type: string, format: date-time, nullable: true }
+        input_tokens: { type: integer }
+        output_tokens: { type: integer }
+        total_tokens: { type: integer }
+        estimated_cost_usd: { type: number }
+        tool_call_count: { type: integer }
+        error_code: { type: string, nullable: true }
+        error_message: { type: string, nullable: true }
+        recommendation_id: { type: string, nullable: true }
+        tool_calls:
+          type: array
+          items:
+            $ref: "#/components/schemas/ToolCallAuditRecord"
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    RecommendationRecord:
+      type: object
+      required:
+        - schema_version
+        - recommendation_id
+        - analysis_id
+        - workflow
+        - cluster_id
+        - workload_id
+        - observation_window
+        - analysis_status
+        - summary
+        - validation_result
+        - review_status
+        - enforcement_notice
+        - model_provider
+        - model_name
+        - prompt_version
+        - created_at
+        - updated_at
+      properties:
+        schema_version: { type: string, example: v1 }
+        recommendation_id: { type: string }
+        analysis_id: { type: string }
+        workflow:
+          $ref: "#/components/schemas/WorkflowType"
+        cluster_id: { type: string }
+        workload_id: { type: string }
+        workload_namespace: { type: string }
+        workload_name: { type: string }
+        observation_window: { type: object, additionalProperties: true }
+        analysis_status:
+          $ref: "#/components/schemas/RecommendationAnalysisStatus"
+        summary: { type: string }
+        findings:
+          type: array
+          items:
+            $ref: "#/components/schemas/SecurityFinding"
+        evidence_references:
+          type: array
+          items:
+            $ref: "#/components/schemas/EvidenceReference"
+        proposed_ingress_rules:
+          type: array
+          items:
+            $ref: "#/components/schemas/StructuredPolicyRule"
+        proposed_egress_rules:
+          type: array
+          items:
+            $ref: "#/components/schemas/StructuredPolicyRule"
+        original_policy: { type: object, additionalProperties: true, nullable: true }
+        proposed_policy: { type: object, additionalProperties: true, nullable: true }
+        original_policy_yaml: { type: string, nullable: true }
+        proposed_policy_yaml: { type: string, nullable: true }
+        policy_diff: { type: string, nullable: true }
+        potential_impact:
+          type: array
+          items: { type: string }
+        uncertainties:
+          type: array
+          items: { type: string }
+        additional_information_required:
+          type: array
+          items: { type: string }
+        validation_result:
+          $ref: "#/components/schemas/ValidationResult"
+        review_status:
+          $ref: "#/components/schemas/ReviewStatus"
+        review_note: { type: string }
+        reviewed_at: { type: string, format: date-time, nullable: true }
+        enforcement_notice: { type: string }
+        model_provider: { type: string }
+        model_name: { type: string }
+        prompt_version: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    CreateBaselineRequest:
+      type: object
+      required: [namespace]
+      properties:
+        cluster_id: { type: string, default: security-lab }
+        scope_type:
+          type: string
+          enum: [workload, namespace]
+          default: namespace
+        namespace: { type: string, example: boutique }
+        workload_id:
+          type: string
+          pattern: "^wl:\\d+$"
+          nullable: true
+        observation_window:
+          $ref: "#/components/schemas/ObservationWindowInput"
+        notes: { type: string, maxLength: 500, default: "" }
+
+    BaselineRecord:
+      type: object
+      required:
+        - baseline_id
+        - cluster_id
+        - scope_type
+        - namespace
+        - observation_start
+        - observation_end
+        - window_resolution
+        - relationships
+        - caveat
+        - created_at
+      properties:
+        baseline_id: { type: string }
+        cluster_id: { type: string }
+        scope_type:
+          type: string
+          enum: [workload, namespace]
+        namespace: { type: string }
+        workload_id: { type: string, nullable: true }
+        workload_name: { type: string, nullable: true }
+        observation_start: { type: string, format: date-time }
+        observation_end: { type: string, format: date-time }
+        window_resolution: { type: string }
+        relationships:
+          type: array
+          items: { type: object, additionalProperties: true }
+        config_versions:
+          type: object
+          additionalProperties: { type: string }
+        collection_coverage: { type: object, additionalProperties: true }
+        notes: { type: string }
+        caveat: { type: string }
+        created_at: { type: string, format: date-time }
+
+    DriftCheckRequest:
+      type: object
+      required: [baseline_id]
+      properties:
+        baseline_id: { type: string }
+        observation_window:
+          $ref: "#/components/schemas/ObservationWindowInput"
+
+    DriftEventRecord:
+      type: object
+      required:
+        - drift_event_id
+        - baseline_id
+        - cluster_id
+        - namespace
+        - comparison_start
+        - comparison_end
+        - drift_type
+        - src_endpoint_key
+        - dst_endpoint_key
+        - protocol
+        - investigation_status
+        - detected_at
+        - updated_at
+      properties:
+        drift_event_id: { type: string }
+        baseline_id: { type: string }
+        cluster_id: { type: string }
+        namespace: { type: string }
+        workload_id: { type: string, nullable: true }
+        workload_name: { type: string, nullable: true }
+        comparison_start: { type: string, format: date-time }
+        comparison_end: { type: string, format: date-time }
+        drift_type: { type: string }
+        src_endpoint_key: { type: string }
+        dst_endpoint_key: { type: string }
+        protocol: { type: string }
+        destination_port: { type: integer, nullable: true }
+        verdict_summary: { type: object, additionalProperties: true }
+        baseline_observation: { type: object, additionalProperties: true, nullable: true }
+        current_observation: { type: object, additionalProperties: true }
+        misleading_flags:
+          type: array
+          items: { type: string }
+        investigation_status: { type: string }
+        latest_analysis_id: { type: string, nullable: true }
+        latest_recommendation_id: { type: string, nullable: true }
+        detected_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    ErrorResponse:
+      type: object
+      properties:
+        detail:
+          oneOf:
+            - type: string
+            - type: object
+              properties:
+                code: { type: string }
+                message: { type: string }
+                existing_analysis_id: { type: string }

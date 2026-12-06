@@ -105,8 +105,8 @@ flowchart LR
 | Go Collector (Hubble Relay gRPC + Kubernetes API) | **Implemented in Phase 2** (`collector/`) | Continuously extended with new sources if needed |
 | PostgreSQL persistence, normalization, workload resolution, 5-minute edge aggregation, exact short-window queries, ANL & Security Context Go API | **Implemented in Phase 3** (hardened in Phase 4) (`deployments/postgres/`, `collector/migrations/`, `collector/internal/{storage/postgres,inventory,normalization,identity,aggregation,securitycontext,processor}`) | Powers Phase 4 REST API and future UI / LLM agents |
 | Read-Only Backend REST API & Cytoscape.js Communication Graph Interface | **Implemented in Phase 4** (extended in Phase 5) (`collector/cmd/api`, `collector/internal/api/`, `deployments/api/`, `docs/api.md`, `docs/openapi.yaml`) | Powers Phase 5 dashboard and future Phase 6 LLM agents |
-| Custom React + TypeScript + Cytoscape.js Web Dashboard | **Implemented in Phase 5** (`frontend/`, `deployments/frontend/`, `docs/frontend.md`) | Extended with Phase 6 AI hardening approval UX |
-| LLM Hardening Engine (Create / Refine / Drift) + Effective Policy Evaluation + Deterministic Validator | *Not implemented* | Phase 6 |
+| Custom React + TypeScript + Cytoscape.js Web Dashboard | **Implemented in Phase 5** (extended in Phase 6) (`frontend/`, `deployments/frontend/`, `docs/frontend.md`) | Extended with Phase 7 enforcement approval & RBAC UX |
+| Argus AI Hardening Engine (Policy Creation / Refinement / Drift Investigation + Deterministic Baselines & Preliminary Validator) | **Implemented in Phase 6 (Advisory Only)** (`hardening-engine/`, `deployments/hardening-engine/`, `docs/ai-engine.md`, `docs/ai-openapi.yaml`) | Phase 7: Authoritative effective policy evaluation, human-approved enforcement/GitOps, local LLM support, and auth |
 
 ---
 

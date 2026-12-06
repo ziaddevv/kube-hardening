@@ -16,7 +16,8 @@ PostgreSQL runs as a single-instance `StatefulSet` in the `kube-hardening` names
 | Security Context | `runAsNonRoot: true`, UID/GID `70`, `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]`, `seccompProfile: RuntimeDefault` | Hardened non-root container execution |
 | Application Write Role | `kube_hardening_app` (`NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION`) | Dedicated least-privilege DB user owning `kube_hardening` database (used by Collector & migrations) |
 | Read-Only API Role | `kube_hardening_ro` (`NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION`) | Strictly `USAGE` + `SELECT`-only role (with `ALTER DEFAULT PRIVILEGES`) used exclusively by the Phase 4 REST API |
-| Credentials | Kubernetes Secrets `kube-hardening/postgres-credentials` (write) and `kube-hardening/postgres-api-credentials` (read-only) generated locally by `scripts/deploy-postgres.sh` | Zero passwords committed to Git |
+| Isolated AI Engine Role | `kube_hardening_ai` (`NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION`) | Owns isolated schema `argus_ai` (`search_path = argus_ai`) with `REVOKE ALL` on `public` and all `public.*` tables; used exclusively by the Phase 6 Hardening Engine |
+| Credentials | Kubernetes Secrets `kube-hardening/postgres-credentials` (write), `postgres-api-credentials` (read-only), and `postgres-ai-credentials` (isolated `argus_ai`) generated locally by `scripts/deploy-postgres.sh` | Zero passwords committed to Git |
 | Network Exposure | Internal `ClusterIP` `postgres.kube-hardening.svc.cluster.local:5432` + `NetworkPolicy/postgres-allow-kube-hardening` | Restricts TCP `5432` ingress to pods in `kube-hardening`; local dev uses `kubectl port-forward` |
 | Probes & Resources | `pg_isready` liveness & readiness probes; `100m/256Mi` requests, `500m/768Mi` limits | Bounded local cluster resource usage |
 
@@ -212,3 +213,20 @@ Based on live traffic measurements (~50 flows/s in `security-lab`, producing ~44
 | `resources` | **Never pruned by retention** | — | Current cluster inventory is preserved independently of historical retention. |
 
 Storage usage is continuously monitored via `pg_database_size(current_database())` against `DB_STORAGE_BUDGET_MB` (default `2048` MiB; `DB_STORAGE_WARN_PCT=70`, `DB_STORAGE_CRITICAL_PCT=85`) because `df` inside `kind` `local-path` volumes reports host disk space rather than the PVC quota. Threshold breaches are recorded in `collection_health` (`storage_warning`, `storage_critical`) and exposed via `GET /api/v1/status`. For longer raw retention (e.g., 7 days), provision a larger PVC and override `RETENTION_RAW`/`RETENTION_NORMALIZED`.
+
+---
+
+## 7. Phase 6 Isolated AI Schema (`argus_ai`)
+
+To keep AI workflow state completely isolated from Phase 3 telemetry and inventory tables, `scripts/deploy-postgres.sh` provisions a dedicated non-superuser role `kube_hardening_ai` that owns schema `argus_ai` (`search_path = argus_ai`) and has **zero privileges** on `public` or any `public.*` table (verified live: `SELECT COUNT(*) FROM public.network_events` fails with `ERROR: permission denied`).
+
+Migrations in `hardening-engine/migrations/001_ai_hardening_schema.sql` manage six tables inside `argus_ai`:
+
+| Table (`argus_ai.*`) | Purpose |
+| --- | --- |
+| `ai_schema_migrations` | Version tracking for idempotent startup migrations. |
+| `analysis_runs` | Lifecycle state (`queued`/`running`/`completed`/`insufficient_evidence`/`failed`/`interrupted`), progress stage, token counts, estimated USD cost, model & prompt version. |
+| `recommendations` | Advisory-only structured findings, evidence references, deterministically compiled YAML/JSON manifests, unified diff, preliminary validation result, and human review status/notes. |
+| `analysis_tool_calls` | Ordered audit trail of every read-only Argus API tool call (including denied unauthorized tools), sanitized arguments, evidence IDs, and duration. |
+| `communication_baselines` | Explicitly captured runtime observation baselines (`relationships`, `config_versions`, `collection_coverage`) with honest caveat metadata. |
+| `drift_events` | Deterministically detected new/changed relationships, verdict summaries, `misleading_flags`, and links to optional user-triggered investigation runs. |

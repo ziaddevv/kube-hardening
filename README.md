@@ -1,8 +1,8 @@
-# Agentic Kubernetes Security Hardening Platform
+# Argus — Agentic Kubernetes Security Hardening Platform
 
 An AI-assisted continuous least-privilege network security hardening platform for Kubernetes workloads covering both **internal east-west communication** and **external egress communication**.
 
-Inspired by [KubeGuard: LLM-Assisted Kubernetes Hardening via Configuration Files and Runtime Logs Analysis](https://arxiv.org/abs/2509.04191), the platform will collect runtime network flows from Cilium/Hubble Relay and resource configurations from the Kubernetes API, build an interactive internal/external communication graph, and use pretrained LLMs with deterministic validation and human approval to create, refine, and investigate least-privilege `NetworkPolicy` and `CiliumNetworkPolicy` manifests.
+Inspired by [KubeGuard: LLM-Assisted Kubernetes Hardening via Configuration Files and Runtime Logs Analysis](https://arxiv.org/abs/2509.04191), **Argus** collects runtime network flows from Cilium/Hubble Relay and resource configurations from the Kubernetes API, builds an interactive internal/external communication graph, and uses pretrained LLMs with bounded read-only investigation tools, deterministic validation, and explicit human review to create, refine, and investigate least-privilege `NetworkPolicy` and `CiliumNetworkPolicy` manifests.
 
 ## Current Implementation Status
 
@@ -13,7 +13,8 @@ Inspired by [KubeGuard: LLM-Assisted Kubernetes Hardening via Configuration File
 | **Phase 3** | PostgreSQL `17.4-alpine` persistent deployment (`StatefulSet` + PVC + least-privilege roles + `NetworkPolicy`), versioned SQL migrations, `PostgresSink` & `MultiSink` (`file`/`postgres`/`both`), Kubernetes resource inventory + history, network normalization, workload identity resolution, 5-minute communication edge aggregation + exact short-window queries, KubeGuard-inspired Aggregated Network Logs (ANL), Go Security Context API, `context-export` CLI, and 2 GiB PVC-calibrated retention & storage monitoring. | **Implemented & Verified** |
 | **Phase 4** | Strictly read-only Go REST API (`collector/cmd/api`, 26 endpoints on `:8081` incl. cluster flow explorer), dedicated read-only PostgreSQL role (`kube_hardening_ro`), Cytoscape.js-ready communication graph with `ETag`/`304` polling, workload/edge/flow/resource/policy/ANL/Security Context inspection, JSON/YAML config views, non-root distroless container (`Dockerfile.api`), in-cluster deployment (`deployments/api/`), OpenAPI 3.0.3 spec (`docs/openapi.yaml`), and live read-only PostgreSQL integration tests. | **Implemented & Verified** |
 | **Phase 5** | Custom React + TypeScript + Vite + Cytoscape.js + Tailwind + TanStack Query security dashboard (`frontend/`) with Overview, interactive Network Graph (incremental polling, namespace grouping, workload & edge inspection panels, YAML/JSON & History Diff viewers, ANL/Security Context), Workloads, Network Flows, Policies, and System Health pages, unprivileged Nginx reverse-proxy deployment (`deployments/frontend/`), Vitest suite, and live browser verification (`docs/frontend.md`). | **Implemented & Verified** |
-| **Phase 6+** | Authoritative effective policy evaluation, LLM hardening engine (Policy Creation, Policy Refinement, Drift Investigation), deterministic policy validation, and human-approved enforcement. | **Planned (Not Implemented Yet)** |
+| **Phase 6** | **Argus Hardening Engine** (`hardening-engine/`): isolated Python 3.12 + FastAPI + LangGraph + OpenAI Responses API (`gpt-6.2-sol`, `store=false`) advisory service with 19 read-only Argus REST API tools, isolated PostgreSQL role/schema (`kube_hardening_ai` / `argus_ai`), Policy Creation / Refinement / Drift Investigation workflows, deterministic baselines & drift detection, deterministic manifest compilation + preliminary validation, Baseline A/B/C evaluation harness, Pytest suite, Argus Dashboard Hardening/Recommendations/Drift views (`frontend:v0.2.0`), `docs/ai-engine.md`, and `docs/ai-openapi.yaml`. *(Live cloud LLM runs pending `OPENAI_API_KEY`.)* | **Implemented & Verified (Advisory Only)** |
+| **Phase 7+** | Authoritative effective policy evaluation, human-approved Kubernetes/GitOps enforcement, self-hosted local LLM support (Ollama/vLLM), and production authentication/authorization. | **Planned (Not Implemented Yet)** |
 
 ## Repository Structure
 
@@ -398,6 +399,36 @@ make frontend-dev
 
 See [`docs/frontend.md`](docs/frontend.md) and [`deployments/frontend/README.md`](deployments/frontend/README.md) for architecture details and screenshots.
 
+## Phase 6: Argus Agentic AI Security Hardening Engine (Advisory Only)
+
+### 1. Run Automated Pytest Suite (No API Key Required)
+
+```bash
+make ai-install
+make ai-test
+# Or include live PostgreSQL argus_ai integration tests (with `make port-forward-postgres`):
+make ai-test-postgres
+```
+
+### 2. Configure `OPENAI_API_KEY` (Optional for Live Cloud LLM Runs) & Deploy In-Cluster
+
+```bash
+# Runtime-only Kubernetes Secret (never commit API keys to Git)
+kubectl --context kind-security-lab -n kube-hardening create secret generic hardening-engine-llm-credentials \
+  --from-literal=OPENAI_API_KEY='<your-api-key>' \
+  --dry-run=client -o yaml | kubectl --context kind-security-lab apply -f -
+
+# Build, load into kind, and deploy hardening-engine + updated Argus frontend
+make ai-docker && make ai-deploy
+make frontend-docker && make frontend-deploy
+
+# Access Hardening Engine directly (:8082) or via the Argus Dashboard (:3000)
+make port-forward-ai
+curl -s http://127.0.0.1:8082/api/v1/ai/status | jq .
+```
+
+See [`docs/ai-engine.md`](docs/ai-engine.md), [`docs/ai-openapi.yaml`](docs/ai-openapi.yaml), and [`deployments/hardening-engine/README.md`](deployments/hardening-engine/README.md) for LangGraph architecture, 19 read-only tools, cloud privacy boundary, preliminary Baseline A/B/C evaluation, and screenshots.
+
 ## Verifying the Environment
 
 Run the full automated Phase 1 verification suite:
@@ -427,9 +458,12 @@ To tear down **only** the `security-lab` kind cluster without affecting any othe
 - [`docs/processing.md`](docs/processing.md) — Phase 3 normalization, workload identity resolution, communication edge aggregation, KubeGuard-inspired ANL format, and Security Context Go API.
 - [`docs/api.md`](docs/api.md) — Phase 4 read-only REST API architecture, endpoints, Cytoscape.js graph semantics, verified `curl` examples, and security posture.
 - [`docs/openapi.yaml`](docs/openapi.yaml) — OpenAPI 3.0.3 specification covering all 26 read-only endpoints and schemas.
-- [`docs/frontend.md`](docs/frontend.md) — Phase 5 React + TypeScript + Cytoscape.js custom dashboard architecture, polling behavior, security boundaries, and live screenshots.
+- [`docs/frontend.md`](docs/frontend.md) — Phase 5–6 Argus React + TypeScript + Cytoscape.js custom dashboard architecture, polling behavior, security boundaries, and live screenshots.
+- [`docs/ai-engine.md`](docs/ai-engine.md) — Phase 6 Argus Hardening Engine LangGraph workflows, 19 read-only tools, KubeGuard vs. Argus extensions, cloud privacy boundary, Baseline A/B/C evaluation, and screenshots.
+- [`docs/ai-openapi.yaml`](docs/ai-openapi.yaml) — OpenAPI 3.0.3 specification for the Hardening Engine advisory API (`/api/v1/ai/*`).
 - [`applications/online-boutique/README.md`](applications/online-boutique/README.md) — Online Boutique deployment configuration and workload inventory.
 - [`deployments/collector/README.md`](deployments/collector/README.md) — in-cluster Kubernetes deployment guide and future Argo CD GitOps integration plan.
-- [`deployments/postgres/README.md`](deployments/postgres/README.md) — PostgreSQL StatefulSet, PVC, least-privilege roles (`kube_hardening_app` + `kube_hardening_ro`), and local port-forward guide.
+- [`deployments/postgres/README.md`](deployments/postgres/README.md) — PostgreSQL StatefulSet, PVC, least-privilege roles (`kube_hardening_app`, `kube_hardening_ro`, `kube_hardening_ai` / `argus_ai`), and local port-forward guide.
 - [`deployments/api/README.md`](deployments/api/README.md) — in-cluster read-only REST API deployment and port-forward guide.
-- [`deployments/frontend/README.md`](deployments/frontend/README.md) — in-cluster non-root Nginx SPA + API reverse-proxy deployment guide.
+- [`deployments/frontend/README.md`](deployments/frontend/README.md) — in-cluster non-root Nginx SPA + `/api` & `/api/v1/ai` reverse-proxy deployment guide.
+- [`deployments/hardening-engine/README.md`](deployments/hardening-engine/README.md) — in-cluster advisory-only AI Hardening Engine deployment and credential Secret guide.
