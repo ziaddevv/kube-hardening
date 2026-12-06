@@ -61,8 +61,10 @@ React Dashboard / LLM Agents / curl
 | | `GET /api/v1/workloads/{workloadId}/policies` | Candidate network policies with non-authoritative association notice |
 | | `GET /api/v1/workloads/{workloadId}/anl` | KubeGuard-inspired `AggregatedNetworkLog` (ANL) JSON |
 | | `GET /api/v1/workloads/{workloadId}/security-context` | Complete `WorkloadSecurityContext` bundle (UI + Phase 5 LLM agents) |
-| **Edges** | `GET /api/v1/edges/{edgeId}` | Directed edge metrics, source/target nodes, and representative flow samples |
+| **Edges & Flows** | `GET /api/v1/edges/{edgeId}` | Directed edge metrics, source/target nodes, and representative flow samples |
 | | `GET /api/v1/edges/{edgeId}/flows` | Paginated normalized flows matching a specific edge tuple |
+| | `GET /api/v1/flows` | Cluster-wide paginated normalized network flow explorer (filters: namespace, workload, protocol, verdict, direction, port, search, time window) |
+| | `GET /api/v1/flows/{flowId}` | Single normalized observation plus original sanitized Hubble event JSON (when retained) |
 | **Resources** | `GET /api/v1/resources` | Paginated sanitized Kubernetes/Cilium resources (`kind=Secret` -> `403`) |
 | | `GET /api/v1/resources/{resourceId}` | Sanitized resource manifest (`?format=json` or `?format=yaml`) |
 | | `GET /api/v1/resources/{resourceId}/history` | Chronological `SNAPSHOT`/`ADDED`/`MODIFIED`/`DELETED` events |

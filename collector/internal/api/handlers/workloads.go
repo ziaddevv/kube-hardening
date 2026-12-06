@@ -22,10 +22,17 @@ func (s *Server) HandleListWorkloads(w http.ResponseWriter, r *http.Request) {
 	namespace := strings.TrimSpace(q.Get("namespace"))
 	kind := strings.TrimSpace(q.Get("kind"))
 	name := strings.TrimSpace(q.Get("name"))
-	search := strings.TrimSpace(q.Get("q"))
+	search := strings.TrimSpace(q.Get("search"))
+	if search == "" {
+		search = strings.TrimSpace(q.Get("q"))
+	}
 	state := strings.ToLower(strings.TrimSpace(q.Get("state")))
 	if state == "" {
-		state = "active"
+		if incDel, err := parseBoolQuery(r, "include_deleted", false); err == nil && incDel {
+			state = "all"
+		} else {
+			state = "active"
+		}
 	}
 	if state != "active" && state != "deleted" && state != "all" {
 		writeError(w, http.StatusBadRequest, "invalid_param", "state must be one of: active, deleted, all")
@@ -123,6 +130,9 @@ func (s *Server) HandleListWorkloads(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "scan_error", "failed iterating workloads")
 		return
 	}
+
+	// Enrich workloads with active Pod counts in a single batched query per request.
+	s.populateActivePodCounts(ctx, clusterID, namespace, items)
 
 	writeJSON(w, r, http.StatusOK, map[string]any{
 		"workloads": items,
@@ -557,6 +567,94 @@ func (s *Server) fetchWorkloadPodDetails(ctx context.Context, wl apimodels.Workl
 		pods = append(pods, p)
 	}
 	return pods, rows.Err()
+}
+
+func (s *Server) populateActivePodCounts(ctx context.Context, clusterID, namespace string, items []apimodels.WorkloadItem) {
+	if len(items) == 0 {
+		return
+	}
+	// Map ReplicaSet / Job UID -> parent controller UID (Deployment / CronJob).
+	childToParent := map[string]string{}
+	cSQL := `SELECT uid, owner_references FROM resources WHERE cluster_id = $1 AND deleted_at IS NULL AND kind IN ('ReplicaSet','Job')`
+	cArgs := []any{clusterID}
+	if namespace != "" {
+		cSQL += ` AND namespace = $2`
+		cArgs = append(cArgs, namespace)
+	}
+	if cRows, err := s.store.Pool().Query(ctx, cSQL, cArgs...); err == nil {
+		for cRows.Next() {
+			var uid string
+			var ownersRaw []byte
+			if cRows.Scan(&uid, &ownersRaw) == nil {
+				var refs []struct {
+					UID string `json:"uid"`
+				}
+				if json.Unmarshal(ownersRaw, &refs) == nil && len(refs) > 0 && refs[0].UID != "" {
+					childToParent[uid] = refs[0].UID
+				}
+			}
+		}
+		cRows.Close()
+	}
+
+	pSQL := `SELECT uid, namespace, labels, owner_references FROM resources WHERE cluster_id = $1 AND deleted_at IS NULL AND kind = 'Pod'`
+	pArgs := []any{clusterID}
+	if namespace != "" {
+		pSQL += ` AND namespace = $2`
+		pArgs = append(pArgs, namespace)
+	}
+	pRows, err := s.store.Pool().Query(ctx, pSQL, pArgs...)
+	if err != nil {
+		return
+	}
+	defer pRows.Close()
+
+	byControllerUID := map[string]int{}
+	byNSApp := map[string]int{}
+	for pRows.Next() {
+		var pUID, pNS string
+		var labelsRaw, ownersRaw []byte
+		if pRows.Scan(&pUID, &pNS, &labelsRaw, &ownersRaw) != nil {
+			continue
+		}
+		var refs []struct {
+			UID string `json:"uid"`
+		}
+		matchedController := false
+		if json.Unmarshal(ownersRaw, &refs) == nil && len(refs) > 0 {
+			for _, ref := range refs {
+				if ref.UID == "" {
+					continue
+				}
+				if parent, ok := childToParent[ref.UID]; ok {
+					byControllerUID[parent]++
+					matchedController = true
+				} else {
+					byControllerUID[ref.UID]++
+					matchedController = true
+				}
+			}
+		}
+		if !matchedController {
+			byControllerUID[pUID]++
+		}
+		var labels map[string]string
+		if json.Unmarshal(labelsRaw, &labels) == nil && labels["app"] != "" {
+			byNSApp[pNS+"/"+labels["app"]]++
+		}
+	}
+
+	for i := range items {
+		if items[i].ControllerUID != "" {
+			if cnt, ok := byControllerUID[items[i].ControllerUID]; ok {
+				items[i].ActivePodCount = cnt
+				continue
+			}
+		}
+		if cnt, ok := byNSApp[items[i].Namespace+"/"+items[i].Name]; ok {
+			items[i].ActivePodCount = cnt
+		}
+	}
 }
 
 func jsonContainsOwnerUID(raw []byte, target string) bool {

@@ -91,12 +91,12 @@ api-test: ## Run API unit and read-only PostgreSQL integration tests (requires p
 	TEST_POSTGRES_RO_DSN="postgres://$(POSTGRES_RO_USER):$${RO_PASS}@127.0.0.1:5432/$(POSTGRES_DB)?sslmode=disable" \
 	go test -race -v ./internal/api/...
 
-api-docker: ## Build API Docker image (v0.1.0) and load it into the security-lab kind cluster
-	docker build -f collector/Dockerfile.api -t kube-hardening/api:v0.1.0 ./collector
-	@if ! kind load docker-image kube-hardening/api:v0.1.0 --name $(KIND_CLUSTER_NAME); then \
+api-docker: ## Build API Docker image (v0.1.1) and load it into the security-lab kind cluster
+	docker build -f collector/Dockerfile.api -t kube-hardening/api:v0.1.1 ./collector
+	@if ! kind load docker-image kube-hardening/api:v0.1.1 --name $(KIND_CLUSTER_NAME); then \
 		echo "kind load failed (e.g. kind v0.32 vs containerd config v4); importing via ctr into kind nodes..."; \
 		for node in $$(kind get nodes --name $(KIND_CLUSTER_NAME)); do \
-			docker save kube-hardening/api:v0.1.0 | docker exec -i "$$node" ctr --namespace=k8s.io images import --digests -; \
+			docker save kube-hardening/api:v0.1.1 | docker exec -i "$$node" ctr --namespace=k8s.io images import --digests -; \
 		done; \
 	fi
 

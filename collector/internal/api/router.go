@@ -60,6 +60,10 @@ func NewRouter(store *postgres.Store, opts RouterOptions) http.Handler {
 	mux.HandleFunc("GET /api/v1/edges/{edgeId}", srv.HandleGetEdge)
 	mux.HandleFunc("GET /api/v1/edges/{edgeId}/flows", srv.HandleEdgeFlows)
 
+	// Cluster-wide network flow explorer
+	mux.HandleFunc("GET /api/v1/flows", srv.HandleListFlows)
+	mux.HandleFunc("GET /api/v1/flows/{flowId}", srv.HandleGetFlow)
+
 	// Kubernetes resources & history
 	mux.HandleFunc("GET /api/v1/resources", srv.HandleListResources)
 	mux.HandleFunc("GET /api/v1/resources/{resourceId}", srv.HandleGetResource)

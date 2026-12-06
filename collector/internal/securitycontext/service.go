@@ -123,6 +123,7 @@ type FlowObservation struct {
 	SrcIdentityStatus string    `json:"src_identity_status"`
 	DstIdentityStatus string    `json:"dst_identity_status"`
 	DstDNSNames       []string  `json:"dst_dns_names,omitempty"`
+	NodeName          string    `json:"node_name,omitempty"`
 }
 
 // WorkloadSecurityContext aggregates all behavioral, structural, historical,

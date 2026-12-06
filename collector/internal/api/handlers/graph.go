@@ -34,6 +34,11 @@ func (s *Server) HandleGraph(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_param", err.Error())
 		return
 	}
+	includeInternal, err := parseBoolQuery(r, "include_internal", true)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_param", err.Error())
+		return
+	}
 	includeExternal, err := parseBoolQuery(r, "include_external", true)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_param", err.Error())
@@ -120,6 +125,9 @@ func (s *Server) HandleGraph(w http.ResponseWriter, r *http.Request) {
 
 		isExt := isExternalType(e.SrcEndpointType) || isExternalType(e.DstEndpointType)
 		isInfra := isInfraType(e.SrcEndpointType) || isInfraType(e.DstEndpointType)
+		if !includeInternal && !isExt && !isInfra {
+			continue
+		}
 		if !includeExternal && isExt {
 			continue
 		}

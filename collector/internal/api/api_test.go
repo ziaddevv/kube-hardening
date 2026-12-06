@@ -307,6 +307,38 @@ func TestAPIEndToEndWithReadOnlyPostgresRole(t *testing.T) {
 	}
 	getJSON("/api/v1/edges/"+sampleEdgeID+"/flows?window=15m&limit=10", nil)
 
+	// 5b. Cluster-wide flow explorer & single flow raw event inspection
+	var flowList struct {
+		Flows []struct {
+			ID       int64  `json:"id"`
+			Protocol string `json:"protocol"`
+			Verdict  string `json:"verdict"`
+			NodeName string `json:"node_name"`
+		} `json:"flows"`
+		Pagination apimodels.PaginationMeta `json:"pagination"`
+	}
+	getJSON("/api/v1/flows?cluster_id="+clusterID+"&namespace=shop&window=1h&limit=10", &flowList)
+	if len(flowList.Flows) == 0 || flowList.Pagination.Total == 0 {
+		t.Fatalf("expected non-empty cluster flows, got %+v", flowList)
+	}
+	var flowDetail struct {
+		RawEventRetained bool            `json:"raw_event_retained"`
+		OriginalEvent    json.RawMessage `json:"original_event"`
+	}
+	getJSON(fmt.Sprintf("/api/v1/flows/%d", flowList.Flows[0].ID), &flowDetail)
+	if !flowDetail.RawEventRetained || len(flowDetail.OriginalEvent) == 0 {
+		t.Errorf("expected retained original_event for recent flow, got %+v", flowDetail)
+	}
+
+	// Verify include_internal=false on graph filters out internal-only edges while keeping external
+	var extOnlyGraph apimodels.GraphResponse
+	getJSON("/api/v1/graph?cluster_id="+clusterID+"&namespace=shop&window=1h&include_internal=false&include_external=true&include_dropped=true", &extOnlyGraph)
+	for _, e := range extOnlyGraph.Edges {
+		if !e.IsExternal {
+			t.Errorf("expected only external edges when include_internal=false, got %+v", e)
+		}
+	}
+
 	// 6. Workload detail, connections, flows, config (JSON + YAML), pods, services, policies, ANL, security-context
 	getJSON("/api/v1/workloads/"+webID+"?window=1h", nil)
 	getJSON("/api/v1/workloads/"+webID+"/connections?window=1h", nil)

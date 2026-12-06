@@ -94,6 +94,7 @@ type WorkloadItem struct {
 	LastObservedAt         time.Time         `json:"last_observed_at"`
 	DeletedAt              *time.Time        `json:"deleted_at,omitempty"`
 	ConfigurationAvailable bool              `json:"configuration_available"`
+	ActivePodCount         int               `json:"active_pod_count"`
 }
 
 // WorkloadDetailResponse powers /api/v1/workloads/{workloadId}.

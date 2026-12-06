@@ -184,6 +184,9 @@ paths:
         - $ref: '#/components/parameters/WindowQuery'
         - $ref: '#/components/parameters/StartQuery'
         - $ref: '#/components/parameters/EndQuery'
+        - name: include_internal
+          in: query
+          schema: { type: boolean, default: true }
         - name: include_external
           in: query
           schema: { type: boolean, default: true }
@@ -598,6 +601,85 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
 
+  /api/v1/flows:
+    get:
+      tags: [Edges]
+      summary: List paginated cluster-wide normalized network observations
+      parameters:
+        - $ref: '#/components/parameters/ClusterIDQuery'
+        - name: namespace
+          in: query
+          schema: { type: string }
+        - name: workload
+          in: query
+          schema: { type: string }
+        - name: protocol
+          in: query
+          schema: { type: string, enum: [TCP, UDP, SCTP, ICMP, ICMPV6] }
+        - name: verdict
+          in: query
+          schema: { type: string, enum: [FORWARDED, DROPPED] }
+        - name: direction
+          in: query
+          schema: { type: string, enum: [INGRESS, EGRESS] }
+        - name: destination_port
+          in: query
+          schema: { type: integer, minimum: 0, maximum: 65535 }
+        - name: search
+          in: query
+          schema: { type: string }
+        - name: include_replies
+          in: query
+          schema: { type: boolean, default: false }
+        - $ref: '#/components/parameters/WindowQuery'
+        - $ref: '#/components/parameters/StartQuery'
+        - $ref: '#/components/parameters/EndQuery'
+        - $ref: '#/components/parameters/LimitQuery'
+        - $ref: '#/components/parameters/OffsetQuery'
+      responses:
+        '200':
+          description: Paginated cluster-wide normalized flow observations
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  cluster_id: { type: string }
+                  observation_window: { $ref: '#/components/schemas/TimeWindowMeta' }
+                  flows:
+                    type: array
+                    items: { $ref: '#/components/schemas/FlowObservation' }
+                  pagination: { $ref: '#/components/schemas/PaginationMeta' }
+                  notice: { type: string }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /api/v1/flows/{flowId}:
+    get:
+      tags: [Edges]
+      summary: Inspect a single normalized flow observation and its original sanitized Hubble event JSON
+      parameters:
+        - name: flowId
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '200':
+          description: Normalized observation plus retained original sanitized Hubble JSON (when within raw retention)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  flow: { $ref: '#/components/schemas/FlowObservation' }
+                  raw_event_retained: { type: boolean }
+                  original_event: { type: object }
+                  retention_notice: { type: string }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
   /api/v1/resources:
     get:
       tags: [Resources]
@@ -905,6 +987,7 @@ components:
         last_observed_at: { type: string, format: date-time }
         deleted_at: { type: string, format: date-time, nullable: true }
         configuration_available: { type: boolean }
+        active_pod_count: { type: integer, example: 1 }
 
     WorkloadDetailResponse:
       type: object
@@ -1036,6 +1119,7 @@ components:
         src_pod_name: { type: string }
         dst_pod_name: { type: string }
         destination_names: { type: array, items: { type: string } }
+        node_name: { type: string }
 
     ResourceItem:
       type: object

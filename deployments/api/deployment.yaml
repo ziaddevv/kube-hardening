@@ -28,7 +28,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: api
-          image: kube-hardening/api:v0.1.0
+          image: kube-hardening/api:v0.1.1
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
