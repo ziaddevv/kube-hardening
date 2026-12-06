@@ -11,8 +11,9 @@ Inspired by [KubeGuard: LLM-Assisted Kubernetes Hardening via Configuration File
 | **Phase 1** | Reproducible local `kind` cluster (`security-lab`), Cilium CNI, Hubble + Hubble Relay, Argo CD, Google Online Boutique with active Locust load generator, sample telemetry & config collection, verification scripts, and architecture documentation. | **Implemented & Verified** |
 | **Phase 2** | Go Network Flow Collector (Hubble Relay native gRPC `GetFlows` + reconnection) and Kubernetes Configuration Retriever (`client-go` dynamic discovery, initial snapshot, live `ADDED`/`MODIFIED`/`DELETED` watch, sanitization), bounded local `FileSink` (`data/runtime/`), least-privilege read-only RBAC, multi-stage `Dockerfile`, and `kind` deployment manifests. | **Implemented & Verified** |
 | **Phase 3** | PostgreSQL `17.4-alpine` persistent deployment (`StatefulSet` + PVC + least-privilege roles + `NetworkPolicy`), versioned SQL migrations, `PostgresSink` & `MultiSink` (`file`/`postgres`/`both`), Kubernetes resource inventory + history, network normalization, workload identity resolution, 5-minute communication edge aggregation + exact short-window queries, KubeGuard-inspired Aggregated Network Logs (ANL), Go Security Context API, `context-export` CLI, and 2 GiB PVC-calibrated retention & storage monitoring. | **Implemented & Verified** |
-| **Phase 4** | Strictly read-only Go REST API (`collector/cmd/api`, 24 endpoints on `:8081`), dedicated read-only PostgreSQL role (`kube_hardening_ro`), Cytoscape.js-ready communication graph with `ETag`/`304` polling, workload/edge/resource/policy/ANL/Security Context inspection, JSON/YAML config views, non-root distroless container (`Dockerfile.api`), in-cluster deployment (`deployments/api/` with `automountServiceAccountToken: false`), OpenAPI 3.0.3 spec (`docs/openapi.yaml`), and live read-only PostgreSQL integration tests. | **Implemented & Verified** |
-| **Phase 5+** | React + TypeScript + Cytoscape.js custom dashboard, authoritative effective policy evaluation, LLM hardening engine (Policy Creation, Policy Refinement, Drift Investigation), deterministic policy validation, and human-approved enforcement. | **Planned (Not Implemented Yet)** |
+| **Phase 4** | Strictly read-only Go REST API (`collector/cmd/api`, 26 endpoints on `:8081` incl. cluster flow explorer), dedicated read-only PostgreSQL role (`kube_hardening_ro`), Cytoscape.js-ready communication graph with `ETag`/`304` polling, workload/edge/flow/resource/policy/ANL/Security Context inspection, JSON/YAML config views, non-root distroless container (`Dockerfile.api`), in-cluster deployment (`deployments/api/`), OpenAPI 3.0.3 spec (`docs/openapi.yaml`), and live read-only PostgreSQL integration tests. | **Implemented & Verified** |
+| **Phase 5** | Custom React + TypeScript + Vite + Cytoscape.js + Tailwind + TanStack Query security dashboard (`frontend/`) with Overview, interactive Network Graph (incremental polling, namespace grouping, workload & edge inspection panels, YAML/JSON & History Diff viewers, ANL/Security Context), Workloads, Network Flows, Policies, and System Health pages, unprivileged Nginx reverse-proxy deployment (`deployments/frontend/`), Vitest suite, and live browser verification (`docs/frontend.md`). | **Implemented & Verified** |
+| **Phase 6+** | Authoritative effective policy evaluation, LLM hardening engine (Policy Creation, Policy Refinement, Drift Investigation), deterministic policy validation, and human-approved enforcement. | **Planned (Not Implemented Yet)** |
 
 ## Repository Structure
 
@@ -120,14 +121,23 @@ Run the idempotent setup script to create the cluster, install Cilium + Hubble R
 
 ## Accessing Services Locally
 
-### 1. Online Boutique Frontend
+### 1. Online Boutique Storefront
 
 ```bash
 kubectl --context kind-security-lab -n boutique port-forward svc/frontend 8080:80
-# or: make port-forward-frontend
+# or: make port-forward-boutique
 ```
 
 Open <http://localhost:8080> in your browser.
+
+### 1b. Custom Security Dashboard (Phase 5)
+
+```bash
+kubectl --context kind-security-lab -n kube-hardening port-forward svc/frontend 3000:3000
+# or: make port-forward-frontend
+```
+
+Open <http://localhost:3000> in your browser.
 
 ### 2. Argo CD Dashboard
 
@@ -360,7 +370,33 @@ curl --noproxy 'localhost,127.0.0.1' -sS "http://127.0.0.1:8081/api/v1/graph?clu
 make api-test
 ```
 
-See [`docs/api.md`](docs/api.md) and [`docs/openapi.yaml`](docs/openapi.yaml) for all 24 endpoints, query parameters, ETag polling, and security boundaries.
+See [`docs/api.md`](docs/api.md) and [`docs/openapi.yaml`](docs/openapi.yaml) for all 26 endpoints, query parameters, ETag polling, and security boundaries.
+
+## Phase 5: Custom Security Dashboard & Interactive Network Graph
+
+### 1. Build & Deploy In-Cluster (`kube-hardening` Namespace)
+
+```bash
+make frontend-test
+make frontend-docker
+make frontend-deploy
+make port-forward-frontend
+```
+
+Open <http://localhost:3000> to explore the live cluster overview, interactive Cytoscape.js communication graph, workload YAML/JSON & Configuration History diff, edge observations, flow explorer, policies, and system health.
+
+### 2. Local Frontend Development (Vite Dev Server)
+
+```bash
+# Terminal 1: forward the read-only REST API
+make port-forward-api
+
+# Terminal 2: start Vite dev server on http://localhost:3000
+make frontend-install
+make frontend-dev
+```
+
+See [`docs/frontend.md`](docs/frontend.md) and [`deployments/frontend/README.md`](deployments/frontend/README.md) for architecture details and screenshots.
 
 ## Verifying the Environment
 
@@ -390,8 +426,10 @@ To tear down **only** the `security-lab` kind cluster without affecting any othe
 - [`docs/database.md`](docs/database.md) — Phase 3 PostgreSQL deployment, ER diagram, embedded SQL migrations, storage modes, and bounded retention.
 - [`docs/processing.md`](docs/processing.md) — Phase 3 normalization, workload identity resolution, communication edge aggregation, KubeGuard-inspired ANL format, and Security Context Go API.
 - [`docs/api.md`](docs/api.md) — Phase 4 read-only REST API architecture, endpoints, Cytoscape.js graph semantics, verified `curl` examples, and security posture.
-- [`docs/openapi.yaml`](docs/openapi.yaml) — OpenAPI 3.0.3 specification covering all 24 Phase 4 endpoints and schemas.
+- [`docs/openapi.yaml`](docs/openapi.yaml) — OpenAPI 3.0.3 specification covering all 26 read-only endpoints and schemas.
+- [`docs/frontend.md`](docs/frontend.md) — Phase 5 React + TypeScript + Cytoscape.js custom dashboard architecture, polling behavior, security boundaries, and live screenshots.
 - [`applications/online-boutique/README.md`](applications/online-boutique/README.md) — Online Boutique deployment configuration and workload inventory.
 - [`deployments/collector/README.md`](deployments/collector/README.md) — in-cluster Kubernetes deployment guide and future Argo CD GitOps integration plan.
 - [`deployments/postgres/README.md`](deployments/postgres/README.md) — PostgreSQL StatefulSet, PVC, least-privilege roles (`kube_hardening_app` + `kube_hardening_ro`), and local port-forward guide.
 - [`deployments/api/README.md`](deployments/api/README.md) — in-cluster read-only REST API deployment and port-forward guide.
+- [`deployments/frontend/README.md`](deployments/frontend/README.md) — in-cluster non-root Nginx SPA + API reverse-proxy deployment guide.
