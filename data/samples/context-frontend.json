@@ -1,0 +1,690 @@
+{
+  "schema_version": "v1",
+  "generated_at": "2026-12-06T02:51:29.958326119Z",
+  "workload": {
+    "id": 20,
+    "cluster_id": "security-lab",
+    "namespace": "boutique",
+    "kind": "Deployment",
+    "name": "frontend",
+    "controller_uid": "ebf333dc-f588-48fb-9262-2b2905843980",
+    "workload_key": "boutique/Deployment/frontend",
+    "labels": {
+      "app": "frontend"
+    },
+    "first_seen_at": "2026-12-06T04:49:00.502464+02:00",
+    "last_seen_at": "2026-12-06T04:51:25.536698+02:00"
+  },
+  "observation_window": {
+    "start": "2026-12-06T01:51:29.939644282Z",
+    "end": "2026-12-06T02:51:29.939644282Z"
+  },
+  "configuration": {
+    "kind": "Deployment",
+    "spec": {
+      "replicas": 1,
+      "selector": {
+        "matchLabels": {
+          "app": "frontend"
+        }
+      },
+      "strategy": {
+        "type": "RollingUpdate",
+        "rollingUpdate": {
+          "maxSurge": "25%",
+          "maxUnavailable": "25%"
+        }
+      },
+      "template": {
+        "spec": {
+          "dnsPolicy": "ClusterFirst",
+          "containers": [
+            {
+              "env": [
+                {
+                  "name": "PORT",
+                  "value": "8080"
+                },
+                {
+                  "name": "PRODUCT_CATALOG_SERVICE_ADDR",
+                  "value": "productcatalogservice:3550"
+                },
+                {
+                  "name": "CURRENCY_SERVICE_ADDR",
+                  "value": "currencyservice:7000"
+                },
+                {
+                  "name": "CART_SERVICE_ADDR",
+                  "value": "cartservice:7070"
+                },
+                {
+                  "name": "RECOMMENDATION_SERVICE_ADDR",
+                  "value": "recommendationservice:8080"
+                },
+                {
+                  "name": "SHIPPING_SERVICE_ADDR",
+                  "value": "shippingservice:50051"
+                },
+                {
+                  "name": "CHECKOUT_SERVICE_ADDR",
+                  "value": "checkoutservice:5050"
+                },
+                {
+                  "name": "AD_SERVICE_ADDR",
+                  "value": "adservice:9555"
+                },
+                {
+                  "name": "SHOPPING_ASSISTANT_SERVICE_ADDR",
+                  "value": "shoppingassistantservice:80"
+                },
+                {
+                  "name": "ENV_PLATFORM",
+                  "value": "local"
+                },
+                {
+                  "name": "CYMBAL_BRANDING",
+                  "value": "false"
+                },
+                {
+                  "name": "ENABLE_ASSISTANT",
+                  "value": "false"
+                },
+                {
+                  "name": "ENABLE_SINGLE_SHARED_SESSION",
+                  "value": "false"
+                }
+              ],
+              "name": "server",
+              "image": "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/frontend:v0.10.7",
+              "ports": [
+                {
+                  "protocol": "TCP",
+                  "containerPort": 8080
+                }
+              ],
+              "resources": {
+                "limits": {
+                  "cpu": "200m",
+                  "memory": "128Mi"
+                },
+                "requests": {
+                  "cpu": "100m",
+                  "memory": "64Mi"
+                }
+              },
+              "livenessProbe": {
+                "httpGet": {
+                  "path": "/_healthz",
+                  "port": 8080,
+                  "scheme": "HTTP",
+                  "httpHeaders": [
+                    {
+                      "name": "Cookie",
+                      "value": "shop_session-id=x-liveness-probe"
+                    }
+                  ]
+                },
+                "periodSeconds": 10,
+                "timeoutSeconds": 1,
+                "failureThreshold": 3,
+                "successThreshold": 1,
+                "initialDelaySeconds": 10
+              },
+              "readinessProbe": {
+                "httpGet": {
+                  "path": "/_healthz",
+                  "port": 8080,
+                  "scheme": "HTTP",
+                  "httpHeaders": [
+                    {
+                      "name": "Cookie",
+                      "value": "shop_session-id=x-readiness-probe"
+                    }
+                  ]
+                },
+                "periodSeconds": 10,
+                "timeoutSeconds": 1,
+                "failureThreshold": 3,
+                "successThreshold": 1,
+                "initialDelaySeconds": 10
+              },
+              "imagePullPolicy": "IfNotPresent",
+              "securityContext": {
+                "privileged": false,
+                "capabilities": {
+                  "drop": [
+                    "ALL"
+                  ]
+                },
+                "readOnlyRootFilesystem": true,
+                "allowPrivilegeEscalation": false
+              },
+              "terminationMessagePath": "/dev/termination-log",
+              "terminationMessagePolicy": "File"
+            }
+          ],
+          "restartPolicy": "Always",
+          "schedulerName": "default-scheduler",
+          "serviceAccount": "frontend",
+          "securityContext": {
+            "fsGroup": 1000,
+            "runAsUser": 1000,
+            "runAsGroup": 1000,
+            "runAsNonRoot": true
+          },
+          "serviceAccountName": "frontend",
+          "terminationGracePeriodSeconds": 30
+        },
+        "metadata": {
+          "labels": {
+            "app": "frontend"
+          },
+          "annotations": {
+            "sidecar.istio.io/rewriteAppHTTPProbers": "true"
+          }
+        }
+      },
+      "revisionHistoryLimit": 10,
+      "progressDeadlineSeconds": 600
+    },
+    "status": {
+      "replicas": 1,
+      "conditions": [
+        {
+          "type": "Available",
+          "reason": "MinimumReplicasAvailable",
+          "status": "True",
+          "message": "Deployment has minimum availability.",
+          "lastUpdateTime": "2026-12-06T00:33:00Z",
+          "lastTransitionTime": "2026-12-06T00:33:00Z"
+        },
+        {
+          "type": "Progressing",
+          "reason": "NewReplicaSetAvailable",
+          "status": "True",
+          "message": "ReplicaSet \"frontend-6bffd66665\" has successfully progressed.",
+          "lastUpdateTime": "2026-12-06T00:33:00Z",
+          "lastTransitionTime": "2026-12-06T00:31:36Z"
+        }
+      ],
+      "readyReplicas": 1,
+      "updatedReplicas": 1,
+      "availableReplicas": 1,
+      "observedGeneration": 1,
+      "terminatingReplicas": 0
+    },
+    "metadata": {
+      "uid": "ebf333dc-f588-48fb-9262-2b2905843980",
+      "name": "frontend",
+      "labels": {
+        "app": "frontend"
+      },
+      "namespace": "boutique",
+      "generation": 1,
+      "annotations": {
+        "argocd.argoproj.io/tracking-id": "online-boutique:apps/Deployment:boutique/frontend",
+        "deployment.kubernetes.io/revision": "1"
+      },
+      "resourceVersion": "2186",
+      "creationTimestamp": "2026-12-06T00:31:35Z"
+    },
+    "apiVersion": "apps/v1"
+  },
+  "associated_pods": [
+    {
+      "uid": "9dc392cc-ce14-469f-9a55-61678d9a89de",
+      "name": "frontend-6bffd66665-bcc2r",
+      "namespace": "boutique",
+      "pod_ip": "10.244.2.120",
+      "node_name": "security-lab-worker",
+      "phase": "Running",
+      "labels": {
+        "app": "frontend",
+        "pod-template-hash": "6bffd66665"
+      },
+      "container_images": [
+        "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/frontend:v0.10.7"
+      ],
+      "first_seen_at": "2026-12-06T04:49:00.78287+02:00",
+      "last_updated_at": "2026-12-06T04:51:22.215262+02:00"
+    }
+  ],
+  "candidate_services": [
+    {
+      "uid": "4b3f9d47-8ab9-4cb0-bab0-fe77010841a5",
+      "name": "frontend",
+      "namespace": "boutique",
+      "type": "ClusterIP",
+      "cluster_ip": "10.96.211.60",
+      "selector": {
+        "app": "frontend"
+      },
+      "ports": [
+        {
+          "name": "http",
+          "port": 80,
+          "protocol": "TCP",
+          "targetPort": 8080
+        }
+      ]
+    }
+  ],
+  "candidate_policies": [],
+  "aggregated_network_logs": {
+    "schema_version": "v1",
+    "workload": {
+      "cluster_id": "security-lab",
+      "namespace": "boutique",
+      "kind": "Deployment",
+      "name": "frontend",
+      "controller_uid": "ebf333dc-f588-48fb-9262-2b2905843980"
+    },
+    "observation_window": {
+      "start": "2026-12-06T01:51:29.939644282Z",
+      "end": "2026-12-06T02:51:29.939644282Z"
+    },
+    "outbound": [
+      {
+        "peer": "adservice",
+        "peer_kind": "Deployment",
+        "namespace": "boutique",
+        "endpoint_type": "k8s_workload",
+        "endpoint_key": "k8s:boutique/Deployment/adservice",
+        "protocol": "TCP",
+        "destination_port": 9555,
+        "forwarded_observations": 46,
+        "dropped_observations": 0,
+        "first_seen_at": "2026-12-06T04:49:01.9393+02:00",
+        "last_seen_at": "2026-12-06T04:51:22.255269+02:00"
+      },
+      {
+        "peer": "cartservice",
+        "peer_kind": "Deployment",
+        "namespace": "boutique",
+        "endpoint_type": "k8s_workload",
+        "endpoint_key": "k8s:boutique/Deployment/cartservice",
+        "protocol": "TCP",
+        "destination_port": 7070,
+        "forwarded_observations": 24,
+        "dropped_observations": 0,
+        "first_seen_at": "2026-12-06T04:49:01.935929+02:00",
+        "last_seen_at": "2026-12-06T04:51:22.251937+02:00"
+      },
+      {
+        "peer": "checkoutservice",
+        "peer_kind": "Deployment",
+        "namespace": "boutique",
+        "endpoint_type": "k8s_workload",
+        "endpoint_key": "k8s:boutique/Deployment/checkoutservice",
+        "protocol": "TCP",
+        "destination_port": 5050,
+        "forwarded_observations": 20,
+        "dropped_observations": 0,
+        "first_seen_at": "2026-12-06T04:49:10.114296+02:00",
+        "last_seen_at": "2026-12-06T04:51:07.389143+02:00"
+      },
+      {
+        "peer": "currencyservice",
+        "peer_kind": "Deployment",
+        "namespace": "boutique",
+        "endpoint_type": "k8s_workload",
+        "endpoint_key": "k8s:boutique/Deployment/currencyservice",
+        "protocol": "TCP",
+        "destination_port": 7000,
+        "forwarded_observations": 24,
+        "dropped_observations": 0,
+        "first_seen_at": "2026-12-06T04:49:01.934847+02:00",
+        "last_seen_at": "2026-12-06T04:51:22.251252+02:00"
+      },
+      {
+        "peer": "productcatalogservice",
+        "peer_kind": "Deployment",
+        "namespace": "boutique",
+        "endpoint_type": "k8s_workload",
+        "endpoint_key": "k8s:boutique/Deployment/productcatalogservice",
+        "protocol": "TCP",
+        "destination_port": 3550,
+        "forwarded_observations": 24,
+        "dropped_observations": 0,
+        "first_seen_at": "2026-12-06T04:49:01.935576+02:00",
+        "last_seen_at": "2026-12-06T04:51:22.25088+02:00"
+      },
+      {
+        "peer": "recommendationservice",
+        "peer_kind": "Deployment",
+        "namespace": "boutique",
+        "endpoint_type": "k8s_workload",
+        "endpoint_key": "k8s:boutique/Deployment/recommendationservice",
+        "protocol": "TCP",
+        "destination_port": 8080,
+        "forwarded_observations": 48,
+        "dropped_observations": 0,
+        "first_seen_at": "2026-12-06T04:49:02.25536+02:00",
+        "last_seen_at": "2026-12-06T04:51:25.535136+02:00"
+      },
+      {
+        "peer": "shippingservice",
+        "peer_kind": "Deployment",
+        "namespace": "boutique",
+        "endpoint_type": "k8s_workload",
+        "endpoint_key": "k8s:boutique/Deployment/shippingservice",
+        "protocol": "TCP",
+        "destination_port": 50051,
+        "forwarded_observations": 40,
+        "dropped_observations": 0,
+        "first_seen_at": "2026-12-06T04:49:02.262299+02:00",
+        "last_seen_at": "2026-12-06T04:51:23.137512+02:00"
+      }
+    ],
+    "inbound": [
+      {
+        "peer": "loadgenerator",
+        "peer_kind": "Deployment",
+        "namespace": "boutique",
+        "endpoint_type": "k8s_workload",
+        "endpoint_key": "k8s:boutique/Deployment/loadgenerator",
+        "protocol": "TCP",
+        "destination_port": 8080,
+        "forwarded_observations": 326,
+        "dropped_observations": 0,
+        "first_seen_at": "2026-12-06T04:49:01.934535+02:00",
+        "last_seen_at": "2026-12-06T04:51:23.822881+02:00"
+      }
+    ],
+    "external_destinations": [],
+    "infrastructure": [
+      {
+        "peer": "host:reserved:host",
+        "endpoint_type": "node_host",
+        "endpoint_key": "host:reserved:host",
+        "protocol": "TCP",
+        "destination_port": 8080,
+        "forwarded_observations": 113,
+        "dropped_observations": 0,
+        "first_seen_at": "2026-12-06T04:49:00.502464+02:00",
+        "last_seen_at": "2026-12-06T04:51:20.502722+02:00"
+      },
+      {
+        "peer": "coredns",
+        "peer_kind": "Deployment",
+        "namespace": "kube-system",
+        "endpoint_type": "k8s_infrastructure",
+        "endpoint_key": "infra:kube-system/Deployment/coredns",
+        "protocol": "UDP",
+        "destination_port": 53,
+        "forwarded_observations": 164,
+        "dropped_observations": 0,
+        "first_seen_at": "2026-12-06T04:49:01.938816+02:00",
+        "last_seen_at": "2026-12-06T04:51:23.69283+02:00"
+      }
+    ],
+    "dropped_attempts": [],
+    "unresolved_relationships": [],
+    "collection_health": {
+      "hubble_stream_interruptions": 0,
+      "hubble_lost_events": 0,
+      "collector_dropped_events": 0,
+      "inventory_resyncs_triggered": 0,
+      "retention_gaps": 0,
+      "telemetry_limitations": [
+        "Hubble runs at L3/L4 without injected DNS or L7 Envoy proxies; external DNS names and HTTP/gRPC metadata are unavailable unless explicitly configured.",
+        "Counts represent Hubble flow observations rather than unique TCP connections or transferred byte volumes.",
+        "Candidate policy associations are selector hints only and do not represent authoritative effective network permission calculation."
+      ]
+    },
+    "configuration_references": [
+      {
+        "kind": "Deployment",
+        "namespace": "boutique",
+        "name": "frontend",
+        "uid": "ebf333dc-f588-48fb-9262-2b2905843980",
+        "relation": "workload_controller"
+      },
+      {
+        "kind": "Service",
+        "namespace": "boutique",
+        "name": "frontend",
+        "uid": "4b3f9d47-8ab9-4cb0-bab0-fe77010841a5",
+        "relation": "candidate_service"
+      }
+    ],
+    "caveat": "Observed network behavior does not prove traffic is legitimate or authorized, and unobserved traffic does not prove an existing permission is unnecessary."
+  },
+  "configuration_history": [
+    {
+      "id": 107,
+      "uid": "ebf333dc-f588-48fb-9262-2b2905843980",
+      "event_type": "SNAPSHOT",
+      "api_version": "apps/v1",
+      "kind": "Deployment",
+      "namespace": "boutique",
+      "name": "frontend",
+      "resource_version": "2186",
+      "collected_at": "2026-12-06T04:49:00.78287+02:00",
+      "resource": {
+        "kind": "Deployment",
+        "spec": {
+          "replicas": 1,
+          "selector": {
+            "matchLabels": {
+              "app": "frontend"
+            }
+          },
+          "strategy": {
+            "type": "RollingUpdate",
+            "rollingUpdate": {
+              "maxSurge": "25%",
+              "maxUnavailable": "25%"
+            }
+          },
+          "template": {
+            "spec": {
+              "dnsPolicy": "ClusterFirst",
+              "containers": [
+                {
+                  "env": [
+                    {
+                      "name": "PORT",
+                      "value": "8080"
+                    },
+                    {
+                      "name": "PRODUCT_CATALOG_SERVICE_ADDR",
+                      "value": "productcatalogservice:3550"
+                    },
+                    {
+                      "name": "CURRENCY_SERVICE_ADDR",
+                      "value": "currencyservice:7000"
+                    },
+                    {
+                      "name": "CART_SERVICE_ADDR",
+                      "value": "cartservice:7070"
+                    },
+                    {
+                      "name": "RECOMMENDATION_SERVICE_ADDR",
+                      "value": "recommendationservice:8080"
+                    },
+                    {
+                      "name": "SHIPPING_SERVICE_ADDR",
+                      "value": "shippingservice:50051"
+                    },
+                    {
+                      "name": "CHECKOUT_SERVICE_ADDR",
+                      "value": "checkoutservice:5050"
+                    },
+                    {
+                      "name": "AD_SERVICE_ADDR",
+                      "value": "adservice:9555"
+                    },
+                    {
+                      "name": "SHOPPING_ASSISTANT_SERVICE_ADDR",
+                      "value": "shoppingassistantservice:80"
+                    },
+                    {
+                      "name": "ENV_PLATFORM",
+                      "value": "local"
+                    },
+                    {
+                      "name": "CYMBAL_BRANDING",
+                      "value": "false"
+                    },
+                    {
+                      "name": "ENABLE_ASSISTANT",
+                      "value": "false"
+                    },
+                    {
+                      "name": "ENABLE_SINGLE_SHARED_SESSION",
+                      "value": "false"
+                    }
+                  ],
+                  "name": "server",
+                  "image": "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/frontend:v0.10.7",
+                  "ports": [
+                    {
+                      "protocol": "TCP",
+                      "containerPort": 8080
+                    }
+                  ],
+                  "resources": {
+                    "limits": {
+                      "cpu": "200m",
+                      "memory": "128Mi"
+                    },
+                    "requests": {
+                      "cpu": "100m",
+                      "memory": "64Mi"
+                    }
+                  },
+                  "livenessProbe": {
+                    "httpGet": {
+                      "path": "/_healthz",
+                      "port": 8080,
+                      "scheme": "HTTP",
+                      "httpHeaders": [
+                        {
+                          "name": "Cookie",
+                          "value": "shop_session-id=x-liveness-probe"
+                        }
+                      ]
+                    },
+                    "periodSeconds": 10,
+                    "timeoutSeconds": 1,
+                    "failureThreshold": 3,
+                    "successThreshold": 1,
+                    "initialDelaySeconds": 10
+                  },
+                  "readinessProbe": {
+                    "httpGet": {
+                      "path": "/_healthz",
+                      "port": 8080,
+                      "scheme": "HTTP",
+                      "httpHeaders": [
+                        {
+                          "name": "Cookie",
+                          "value": "shop_session-id=x-readiness-probe"
+                        }
+                      ]
+                    },
+                    "periodSeconds": 10,
+                    "timeoutSeconds": 1,
+                    "failureThreshold": 3,
+                    "successThreshold": 1,
+                    "initialDelaySeconds": 10
+                  },
+                  "imagePullPolicy": "IfNotPresent",
+                  "securityContext": {
+                    "privileged": false,
+                    "capabilities": {
+                      "drop": [
+                        "ALL"
+                      ]
+                    },
+                    "readOnlyRootFilesystem": true,
+                    "allowPrivilegeEscalation": false
+                  },
+                  "terminationMessagePath": "/dev/termination-log",
+                  "terminationMessagePolicy": "File"
+                }
+              ],
+              "restartPolicy": "Always",
+              "schedulerName": "default-scheduler",
+              "serviceAccount": "frontend",
+              "securityContext": {
+                "fsGroup": 1000,
+                "runAsUser": 1000,
+                "runAsGroup": 1000,
+                "runAsNonRoot": true
+              },
+              "serviceAccountName": "frontend",
+              "terminationGracePeriodSeconds": 30
+            },
+            "metadata": {
+              "labels": {
+                "app": "frontend"
+              },
+              "annotations": {
+                "sidecar.istio.io/rewriteAppHTTPProbers": "true"
+              }
+            }
+          },
+          "revisionHistoryLimit": 10,
+          "progressDeadlineSeconds": 600
+        },
+        "status": {
+          "replicas": 1,
+          "conditions": [
+            {
+              "type": "Available",
+              "reason": "MinimumReplicasAvailable",
+              "status": "True",
+              "message": "Deployment has minimum availability.",
+              "lastUpdateTime": "2026-12-06T00:33:00Z",
+              "lastTransitionTime": "2026-12-06T00:33:00Z"
+            },
+            {
+              "type": "Progressing",
+              "reason": "NewReplicaSetAvailable",
+              "status": "True",
+              "message": "ReplicaSet \"frontend-6bffd66665\" has successfully progressed.",
+              "lastUpdateTime": "2026-12-06T00:33:00Z",
+              "lastTransitionTime": "2026-12-06T00:31:36Z"
+            }
+          ],
+          "readyReplicas": 1,
+          "updatedReplicas": 1,
+          "availableReplicas": 1,
+          "observedGeneration": 1,
+          "terminatingReplicas": 0
+        },
+        "metadata": {
+          "uid": "ebf333dc-f588-48fb-9262-2b2905843980",
+          "name": "frontend",
+          "labels": {
+            "app": "frontend"
+          },
+          "namespace": "boutique",
+          "generation": 1,
+          "annotations": {
+            "argocd.argoproj.io/tracking-id": "online-boutique:apps/Deployment:boutique/frontend",
+            "deployment.kubernetes.io/revision": "1"
+          },
+          "resourceVersion": "2186",
+          "creationTimestamp": "2026-12-06T00:31:35Z"
+        },
+        "apiVersion": "apps/v1"
+      }
+    }
+  ],
+  "collection_health": {
+    "hubble_stream_interruptions": 0,
+    "hubble_lost_events": 0,
+    "collector_dropped_events": 0,
+    "inventory_resyncs_triggered": 0,
+    "retention_gaps": 0,
+    "telemetry_limitations": [
+      "Hubble runs at L3/L4 without injected DNS or L7 Envoy proxies; external DNS names and HTTP/gRPC metadata are unavailable unless explicitly configured.",
+      "Counts represent Hubble flow observations rather than unique TCP connections or transferred byte volumes.",
+      "Candidate policy associations are selector hints only and do not represent authoritative effective network permission calculation."
+    ]
+  },
+  "policy_evaluation_notice": "Candidate policies reflect namespace/selector associations only; authoritative effective network permission evaluation is deferred to a later phase."
+}

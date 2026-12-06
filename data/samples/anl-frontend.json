@@ -1,0 +1,180 @@
+{
+  "schema_version": "v1",
+  "workload": {
+    "cluster_id": "security-lab",
+    "namespace": "boutique",
+    "kind": "Deployment",
+    "name": "frontend",
+    "controller_uid": "ebf333dc-f588-48fb-9262-2b2905843980"
+  },
+  "observation_window": {
+    "start": "2026-12-06T01:51:30.012396782Z",
+    "end": "2026-12-06T02:51:30.012396782Z"
+  },
+  "outbound": [
+    {
+      "peer": "adservice",
+      "peer_kind": "Deployment",
+      "namespace": "boutique",
+      "endpoint_type": "k8s_workload",
+      "endpoint_key": "k8s:boutique/Deployment/adservice",
+      "protocol": "TCP",
+      "destination_port": 9555,
+      "forwarded_observations": 46,
+      "dropped_observations": 0,
+      "first_seen_at": "2026-12-06T04:49:01.9393+02:00",
+      "last_seen_at": "2026-12-06T04:51:22.255269+02:00"
+    },
+    {
+      "peer": "cartservice",
+      "peer_kind": "Deployment",
+      "namespace": "boutique",
+      "endpoint_type": "k8s_workload",
+      "endpoint_key": "k8s:boutique/Deployment/cartservice",
+      "protocol": "TCP",
+      "destination_port": 7070,
+      "forwarded_observations": 24,
+      "dropped_observations": 0,
+      "first_seen_at": "2026-12-06T04:49:01.935929+02:00",
+      "last_seen_at": "2026-12-06T04:51:22.251937+02:00"
+    },
+    {
+      "peer": "checkoutservice",
+      "peer_kind": "Deployment",
+      "namespace": "boutique",
+      "endpoint_type": "k8s_workload",
+      "endpoint_key": "k8s:boutique/Deployment/checkoutservice",
+      "protocol": "TCP",
+      "destination_port": 5050,
+      "forwarded_observations": 20,
+      "dropped_observations": 0,
+      "first_seen_at": "2026-12-06T04:49:10.114296+02:00",
+      "last_seen_at": "2026-12-06T04:51:07.389143+02:00"
+    },
+    {
+      "peer": "currencyservice",
+      "peer_kind": "Deployment",
+      "namespace": "boutique",
+      "endpoint_type": "k8s_workload",
+      "endpoint_key": "k8s:boutique/Deployment/currencyservice",
+      "protocol": "TCP",
+      "destination_port": 7000,
+      "forwarded_observations": 24,
+      "dropped_observations": 0,
+      "first_seen_at": "2026-12-06T04:49:01.934847+02:00",
+      "last_seen_at": "2026-12-06T04:51:22.251252+02:00"
+    },
+    {
+      "peer": "productcatalogservice",
+      "peer_kind": "Deployment",
+      "namespace": "boutique",
+      "endpoint_type": "k8s_workload",
+      "endpoint_key": "k8s:boutique/Deployment/productcatalogservice",
+      "protocol": "TCP",
+      "destination_port": 3550,
+      "forwarded_observations": 24,
+      "dropped_observations": 0,
+      "first_seen_at": "2026-12-06T04:49:01.935576+02:00",
+      "last_seen_at": "2026-12-06T04:51:22.25088+02:00"
+    },
+    {
+      "peer": "recommendationservice",
+      "peer_kind": "Deployment",
+      "namespace": "boutique",
+      "endpoint_type": "k8s_workload",
+      "endpoint_key": "k8s:boutique/Deployment/recommendationservice",
+      "protocol": "TCP",
+      "destination_port": 8080,
+      "forwarded_observations": 48,
+      "dropped_observations": 0,
+      "first_seen_at": "2026-12-06T04:49:02.25536+02:00",
+      "last_seen_at": "2026-12-06T04:51:25.535136+02:00"
+    },
+    {
+      "peer": "shippingservice",
+      "peer_kind": "Deployment",
+      "namespace": "boutique",
+      "endpoint_type": "k8s_workload",
+      "endpoint_key": "k8s:boutique/Deployment/shippingservice",
+      "protocol": "TCP",
+      "destination_port": 50051,
+      "forwarded_observations": 40,
+      "dropped_observations": 0,
+      "first_seen_at": "2026-12-06T04:49:02.262299+02:00",
+      "last_seen_at": "2026-12-06T04:51:23.137512+02:00"
+    }
+  ],
+  "inbound": [
+    {
+      "peer": "loadgenerator",
+      "peer_kind": "Deployment",
+      "namespace": "boutique",
+      "endpoint_type": "k8s_workload",
+      "endpoint_key": "k8s:boutique/Deployment/loadgenerator",
+      "protocol": "TCP",
+      "destination_port": 8080,
+      "forwarded_observations": 326,
+      "dropped_observations": 0,
+      "first_seen_at": "2026-12-06T04:49:01.934535+02:00",
+      "last_seen_at": "2026-12-06T04:51:23.822881+02:00"
+    }
+  ],
+  "external_destinations": [],
+  "infrastructure": [
+    {
+      "peer": "host:reserved:host",
+      "endpoint_type": "node_host",
+      "endpoint_key": "host:reserved:host",
+      "protocol": "TCP",
+      "destination_port": 8080,
+      "forwarded_observations": 113,
+      "dropped_observations": 0,
+      "first_seen_at": "2026-12-06T04:49:00.502464+02:00",
+      "last_seen_at": "2026-12-06T04:51:20.502722+02:00"
+    },
+    {
+      "peer": "coredns",
+      "peer_kind": "Deployment",
+      "namespace": "kube-system",
+      "endpoint_type": "k8s_infrastructure",
+      "endpoint_key": "infra:kube-system/Deployment/coredns",
+      "protocol": "UDP",
+      "destination_port": 53,
+      "forwarded_observations": 164,
+      "dropped_observations": 0,
+      "first_seen_at": "2026-12-06T04:49:01.938816+02:00",
+      "last_seen_at": "2026-12-06T04:51:23.69283+02:00"
+    }
+  ],
+  "dropped_attempts": [],
+  "unresolved_relationships": [],
+  "collection_health": {
+    "hubble_stream_interruptions": 0,
+    "hubble_lost_events": 0,
+    "collector_dropped_events": 0,
+    "inventory_resyncs_triggered": 0,
+    "retention_gaps": 0,
+    "telemetry_limitations": [
+      "Hubble runs at L3/L4 without injected DNS or L7 Envoy proxies; external DNS names and HTTP/gRPC metadata are unavailable unless explicitly configured.",
+      "Counts represent Hubble flow observations rather than unique TCP connections or transferred byte volumes.",
+      "Candidate policy associations are selector hints only and do not represent authoritative effective network permission calculation."
+    ]
+  },
+  "configuration_references": [
+    {
+      "kind": "Deployment",
+      "namespace": "boutique",
+      "name": "frontend",
+      "uid": "ebf333dc-f588-48fb-9262-2b2905843980",
+      "relation": "workload_controller"
+    },
+    {
+      "kind": "Service",
+      "namespace": "boutique",
+      "name": "frontend",
+      "uid": "4b3f9d47-8ab9-4cb0-bab0-fe77010841a5",
+      "relation": "candidate_service"
+    }
+  ],
+  "caveat": "Observed network behavior does not prove traffic is legitimate or authorized, and unobserved traffic does not prove an existing permission is unnecessary."
+}
