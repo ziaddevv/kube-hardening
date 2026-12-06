@@ -1,0 +1,18 @@
+# Declarative kind cluster configuration for the security-lab development cluster.
+# Topology: 1 control-plane node + 2 worker nodes.
+# Default CNI (kindnet) is disabled so Cilium can be installed as the primary CNI.
+# kube-proxy is retained (default kubeProxyMode) per Phase 1 design.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: security-lab
+networking:
+  disableDefaultCNI: true
+  podSubnet: "10.244.0.0/16"
+  serviceSubnet: "10.96.0.0/16"
+nodes:
+  - role: control-plane
+    image: kindest/node:v1.35.5@sha256:ce977ae6d65918d0b58a5f8b5e940429c2ce42fa3a5619ec2bbc60b949c0ac95
+  - role: worker
+    image: kindest/node:v1.35.5@sha256:ce977ae6d65918d0b58a5f8b5e940429c2ce42fa3a5619ec2bbc60b949c0ac95
+  - role: worker
+    image: kindest/node:v1.35.5@sha256:ce977ae6d65918d0b58a5f8b5e940429c2ce42fa3a5619ec2bbc60b949c0ac95
