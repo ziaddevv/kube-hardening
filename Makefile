@@ -8,7 +8,8 @@ export
         collector-test collector-test-postgres collector-build collector-run collector-run-postgres collector-docker collector-deploy collector-undeploy \
         api-build api-run api-test api-docker api-deploy api-undeploy \
         frontend-install frontend-dev frontend-build frontend-test frontend-docker frontend-deploy frontend-undeploy \
-        ai-install ai-test ai-test-postgres ai-run ai-dsn ai-docker ai-deploy ai-undeploy port-forward-ai
+        ai-install ai-test ai-test-postgres ai-run ai-dsn ai-docker ai-deploy ai-undeploy port-forward-ai \
+        gov-test gov-deploy gov-undeploy port-forward-gov gov-operator-token gov-scenarios eval-unified
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-26s\033[0m %s\n", $$1, $$2}'
@@ -178,6 +179,27 @@ ai-undeploy: ## Remove the in-cluster hardening-engine deployment
 
 port-forward-ai: ## Forward hardening-engine API to http://localhost:8082
 	kubectl --context $(KUBE_CONTEXT) -n $(KUBE_HARDENING_NAMESPACE) port-forward svc/hardening-engine 8082:8082
+
+gov-test: ## Run Phase 7C RBAC effective analyzer, validator, GitOps, and governance tests
+	cd collector && go test -race -v ./internal/rbac/... ./internal/rbacgov/... ./internal/gitops/... ./internal/validation/... ./internal/policyanalysis/...
+
+gov-deploy: ## Build, load, and deploy Argus Phase 7C Governance API + restricted Argo CD RBAC app
+	./scripts/deploy-governance.sh
+
+gov-undeploy: ## Remove the in-cluster governance deployment
+	kubectl --context $(KUBE_CONTEXT) delete -f deployments/governance/ --ignore-not-found
+
+port-forward-gov: ## Forward Argus Governance API to http://localhost:8083
+	kubectl --context $(KUBE_CONTEXT) -n $(KUBE_HARDENING_NAMESPACE) port-forward svc/governance 8083:8083
+
+gov-operator-token: ## Print the local Argus Governance operator token (never commit this value)
+	@kubectl --context $(KUBE_CONTEXT) -n $(KUBE_HARDENING_NAMESPACE) get secret argus-governance-operator-token -o jsonpath='{.data.ARGUS_OPERATOR_TOKEN}' | base64 -d; echo
+
+gov-scenarios: ## Run live Phase 7C RBAC governance integration scenarios A-J against argus-rbac-test
+	./scripts/run-phase7c-scenarios.sh
+
+eval-unified: ## Run unified Network + RBAC evaluation summary exporter (JSON + CSV)
+	python3 evaluation/runner.py
 
 port-forward-frontend: ## Forward custom security dashboard to http://localhost:3000
 	kubectl --context $(KUBE_CONTEXT) -n $(KUBE_HARDENING_NAMESPACE) port-forward svc/frontend 3000:3000

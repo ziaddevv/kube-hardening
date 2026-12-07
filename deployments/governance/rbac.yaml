@@ -1,0 +1,128 @@
+# Least-privilege RBAC for Argus Phase 7C Governance Service.
+# Security boundary invariants:
+# - Zero cluster-admin, zero secrets access, zero serviceaccounts/token, zero bind/escalate/impersonate.
+# - Cluster-wide scope is strictly read-only RBAC/Namespace/ServiceAccount discovery + SubjectAccessReview create.
+# - Argo CD sync scope is strictly restricted by resourceNames to test applications only.
+# - Namespace write/dry-run scope is strictly restricted to argus-rbac-test only.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: governance
+  namespace: kube-hardening
+  labels:
+    app.kubernetes.io/name: governance
+    app.kubernetes.io/part-of: kube-hardening
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: argus-governance-readonly
+  labels:
+    app.kubernetes.io/name: governance
+    app.kubernetes.io/part-of: kube-hardening
+rules:
+  - apiGroups: [""]
+    resources: ["namespaces", "serviceaccounts"]
+    verbs: ["get", "list"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["roles", "rolebindings", "clusterroles", "clusterrolebindings"]
+    verbs: ["get", "list"]
+  - apiGroups: ["authorization.k8s.io"]
+    resources: ["subjectaccessreviews"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: argus-governance-readonly
+  labels:
+    app.kubernetes.io/name: governance
+    app.kubernetes.io/part-of: kube-hardening
+subjects:
+  - kind: ServiceAccount
+    name: governance
+    namespace: kube-hardening
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: argus-governance-readonly
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: argus-governance-argocd-sync
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: governance
+    app.kubernetes.io/part-of: kube-hardening
+rules:
+  - apiGroups: ["argoproj.io"]
+    resources: ["applications"]
+    resourceNames:
+      - argus-rbac-test-rbac
+      - argus-policy-test-netpols
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argus-governance-argocd-sync
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: governance
+    app.kubernetes.io/part-of: kube-hardening
+subjects:
+  - kind: ServiceAccount
+    name: governance
+    namespace: kube-hardening
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: argus-governance-argocd-sync
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: argus-governance-rbac-test-scope
+  namespace: argus-rbac-test
+  labels:
+    app.kubernetes.io/name: governance
+    app.kubernetes.io/part-of: kube-hardening
+rules:
+  # Read-only pod & pod log verification (no exec, no token creation, no impersonation)
+  - apiGroups: [""]
+    resources: ["pods", "pods/log"]
+    verbs: ["get", "list"]
+  # Server-side dry-run validation of namespaced Roles and RoleBindings in argus-rbac-test ONLY.
+  # Live enforcement is performed exclusively via GitOps commits reconciled by Argo CD.
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["roles", "rolebindings"]
+    verbs: ["get", "list", "create", "update", "patch"]
+  # Narrow non-sensitive test-namespace rules required by Kubernetes anti-escalation check
+  # during server-side dry-run of candidate Roles in argus-rbac-test (no secrets, no bind/escalate).
+  - apiGroups: [""]
+    resources: ["configmaps", "services", "endpoints", "events"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["watch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "replicasets"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argus-governance-rbac-test-scope
+  namespace: argus-rbac-test
+  labels:
+    app.kubernetes.io/name: governance
+    app.kubernetes.io/part-of: kube-hardening
+subjects:
+  - kind: ServiceAccount
+    name: governance
+    namespace: kube-hardening
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: argus-governance-rbac-test-scope

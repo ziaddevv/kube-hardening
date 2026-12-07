@@ -1,0 +1,44 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: argus-rbac-test
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: kube-hardening
+spec:
+  description: "Restricted Argus Phase 7C GitOps RBAC project (argus-rbac-test namespace only; namespaced Role & RoleBinding only)"
+  sourceRepos:
+    - "http://argus-gitops.kube-hardening.svc.cluster.local:8085/argus-policies.git"
+  destinations:
+    - namespace: argus-rbac-test
+      server: https://kubernetes.default.svc
+  clusterResourceWhitelist: []
+  namespaceResourceWhitelist:
+    - group: rbac.authorization.k8s.io
+      kind: Role
+    - group: rbac.authorization.k8s.io
+      kind: RoleBinding
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: argus-rbac-test-rbac
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: kube-hardening
+spec:
+  project: argus-rbac-test
+  source:
+    repoURL: http://argus-gitops.kube-hardening.svc.cluster.local:8085/argus-policies.git
+    targetRevision: main
+    path: clusters/security-lab/namespaces/argus-rbac-test/rbac
+    directory:
+      recurse: true
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argus-rbac-test
+  # Automated sync and unrestricted auto-prune are strictly disabled!
+  # Argus Governance triggers explicit revision-pinned manual syncs only after human approval.
+  syncPolicy:
+    syncOptions:
+      - Validate=true
