@@ -161,12 +161,12 @@ ai-run: ## Run hardening-engine locally on :8082 (requires port-forward-api on :
 	cd hardening-engine && AI_DATABASE_URL="postgres://$(POSTGRES_AI_USER):$${PASS}@127.0.0.1:5432/$(POSTGRES_DB)?sslmode=disable" \
 	ARGUS_API_BASE_URL="http://127.0.0.1:8081" uv run uvicorn app.main:app --host 127.0.0.1 --port 8082
 
-ai-docker: ## Build hardening-engine Docker image (v0.2.0) and load it into the security-lab kind cluster
-	docker build -t kube-hardening/hardening-engine:v0.2.0 ./hardening-engine
-	@if ! kind load docker-image kube-hardening/hardening-engine:v0.2.0 --name $(KIND_CLUSTER_NAME); then \
+ai-docker: ## Build hardening-engine Docker image (v0.2.1) and load it into the security-lab kind cluster
+	docker build -t kube-hardening/hardening-engine:v0.2.1 ./hardening-engine
+	@if ! kind load docker-image kube-hardening/hardening-engine:v0.2.1 --name $(KIND_CLUSTER_NAME); then \
 		echo "kind load failed (e.g. kind v0.32 vs containerd config v4); importing via ctr into kind nodes..."; \
 		for node in $$(kind get nodes --name $(KIND_CLUSTER_NAME)); do \
-			docker save kube-hardening/hardening-engine:v0.2.0 | docker exec -i "$$node" ctr --namespace=k8s.io images import --digests -; \
+			docker save kube-hardening/hardening-engine:v0.2.1 | docker exec -i "$$node" ctr --namespace=k8s.io images import --digests -; \
 		done; \
 	fi
 

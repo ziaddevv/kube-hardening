@@ -208,6 +208,26 @@ class OpenAIResponsesProvider(LLMProvider):
         input_tokens = int(getattr(usage, "input_tokens", 0) or 0)
         output_tokens = int(getattr(usage, "output_tokens", 0) or 0)
 
+        status = getattr(raw, "status", None)
+        incomplete_reason: str | None = None
+        if status == "incomplete":
+            details = getattr(raw, "incomplete_details", None)
+            if isinstance(details, dict):
+                incomplete_reason = str(details.get("reason") or "incomplete")
+            elif details is not None:
+                incomplete_reason = str(getattr(details, "reason", None) or "incomplete")
+            else:
+                incomplete_reason = "incomplete"
+
+        if parsed_json is None and not tool_calls:
+            logger.warning(
+                "LLM returned no valid JSON object (status=%s incomplete_reason=%s output_tokens=%d text_chars=%d)",
+                status,
+                incomplete_reason,
+                output_tokens,
+                len(output_text or ""),
+            )
+
         return LLMResponse(
             text=output_text or "",
             parsed_json=parsed_json,
@@ -216,6 +236,7 @@ class OpenAIResponsesProvider(LLMProvider):
             input_tokens=input_tokens,
             output_tokens=output_tokens,
             model=getattr(raw, "model", None) or self._settings.llm_model,
+            incomplete_reason=incomplete_reason,
         )
 
 

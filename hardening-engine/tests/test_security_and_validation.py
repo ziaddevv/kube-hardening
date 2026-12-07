@@ -249,3 +249,22 @@ def test_validator_matches_prefixed_and_bare_service_uids_while_rejecting_fabric
     )
     assert val_bad.valid is False
     assert any("00000000-dead-beef-0000-000000000000" in e for e in val_bad.errors)
+
+
+def test_openai_provider_detects_incomplete_max_output_tokens_truncation():
+    from types import SimpleNamespace
+
+    settings = Settings(OPENAI_API_KEY=None)
+    provider = OpenAIResponsesProvider(settings)
+    raw = SimpleNamespace(
+        status="incomplete",
+        incomplete_details=SimpleNamespace(reason="max_output_tokens"),
+        output=[],
+        output_text='{"analysis_status": "recommendation_generated", "summary": "truncated...',
+        usage=SimpleNamespace(input_tokens=56000, output_tokens=6000),
+        model="gpt-6.2-sol",
+    )
+    parsed = provider._parse_response(raw)
+    assert parsed.parsed_json is None
+    assert parsed.incomplete_reason == "max_output_tokens"
+    assert parsed.output_tokens == 6000

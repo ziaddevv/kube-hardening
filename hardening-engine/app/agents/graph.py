@@ -488,10 +488,23 @@ def build_hardening_graph(
         schema = StructuredRBACLLMOutput.model_json_schema() if is_rbac else StructuredLLMOutput.model_json_schema()
         schema_name = "argus_structured_rbac_recommendation" if is_rbac else "argus_structured_recommendation"
 
+        call_input_items = list(state.get("input_items") or [])
+        if not allow_tools:
+            call_input_items.append(
+                {
+                    "role": "user",
+                    "content": (
+                        f"Tool call budget ({settings.llm_max_tool_calls}) reached; no further tool calls are available. "
+                        f"Synthesize all already-retrieved evidence now and return ONLY a single complete, concise JSON object "
+                        f"matching {schema_name}."
+                    ),
+                }
+            )
+
         try:
             resp = await provider.generate(
                 instructions=instructions,
-                input_items=list(state.get("input_items") or []),
+                input_items=call_input_items,
                 tools=registry.openai_tool_definitions(domain=domain) if allow_tools else None,
                 json_schema=schema,
                 schema_name=schema_name,
@@ -522,13 +535,26 @@ def build_hardening_graph(
             }
 
         if resp.parsed_json is None:
+            if resp.incomplete_reason == "max_output_tokens":
+                return {
+                    "input_tokens": new_in_tok,
+                    "output_tokens": new_out_tok,
+                    "pending_tool_calls": [],
+                    "final_status": "failed",
+                    "error_code": "llm_output_truncated",
+                    "error_message": (
+                        f"LLM output was truncated at max_output_tokens ({settings.llm_max_output_tokens}) "
+                        f"before completing valid JSON for {schema_name}."
+                    ),
+                }
+            reason_suffix = f" (status=incomplete, reason={resp.incomplete_reason})" if resp.incomplete_reason else ""
             return {
                 "input_tokens": new_in_tok,
                 "output_tokens": new_out_tok,
                 "pending_tool_calls": [],
                 "final_status": "failed",
                 "error_code": "invalid_model_output",
-                "error_message": f"LLM did not return a valid JSON object matching {schema_name}.",
+                "error_message": f"LLM did not return a valid JSON object matching {schema_name}.{reason_suffix}",
             }
 
         if is_rbac:

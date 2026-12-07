@@ -30,6 +30,7 @@ class LLMResponse:
     input_tokens: int = 0
     output_tokens: int = 0
     model: str = ""
+    incomplete_reason: str | None = None
 
 
 class LLMProvider(ABC):

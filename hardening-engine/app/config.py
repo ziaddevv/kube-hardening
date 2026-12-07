@@ -32,8 +32,8 @@ class Settings(BaseSettings):
 
     # Execution & budget guardrails
     llm_max_tool_calls: int = Field(default=10, ge=1, le=25, alias="LLM_MAX_TOOL_CALLS")
-    llm_max_output_tokens: int = Field(default=6000, ge=500, le=32000, alias="LLM_MAX_OUTPUT_TOKENS")
-    llm_timeout_seconds: float = Field(default=120.0, ge=5.0, le=600.0, alias="LLM_TIMEOUT_SECONDS")
+    llm_max_output_tokens: int = Field(default=16000, ge=500, le=32000, alias="LLM_MAX_OUTPUT_TOKENS")
+    llm_timeout_seconds: float = Field(default=180.0, ge=5.0, le=600.0, alias="LLM_TIMEOUT_SECONDS")
     llm_max_concurrent_analyses: int = Field(default=1, ge=1, le=4, alias="LLM_MAX_CONCURRENT_ANALYSES")
     llm_max_retries: int = Field(default=2, ge=0, le=5, alias="LLM_MAX_RETRIES")
     llm_max_prompt_chars: int = Field(default=48000, ge=4000, le=200000, alias="LLM_MAX_PROMPT_CHARS")
