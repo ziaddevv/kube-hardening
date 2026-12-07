@@ -1,0 +1,20 @@
+# Multi-stage non-root build for Argus internal Git Smart-HTTP repository server
+FROM golang:1.26.0-alpine AS builder
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY cmd/gitops-server ./cmd/gitops-server
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /out/gitops-server ./cmd/gitops-server
+
+FROM alpine:3.21
+RUN apk add --no-cache git git-daemon && \
+    addgroup -g 10001 argus && \
+    adduser -D -u 10001 -G argus argus && \
+    mkdir -p /var/lib/argus-gitops && \
+    chown -R 10001:10001 /var/lib/argus-gitops
+COPY --from=builder /out/gitops-server /usr/local/bin/gitops-server
+USER 10001:10001
+EXPOSE 8085
+ENV GITOPS_REPO_ROOT=/var/lib/argus-gitops
+ENV GIT_HTTP_BACKEND=/usr/libexec/git-core/git-http-backend
+ENTRYPOINT ["/usr/local/bin/gitops-server"]

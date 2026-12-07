@@ -1,0 +1,42 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: argus-policy-test
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: kube-hardening
+spec:
+  description: "Restricted Argus Phase 7 GitOps policy project (allowlisted test namespace only; NetworkPolicy/CiliumNetworkPolicy only)"
+  sourceRepos:
+    - "http://argus-gitops.kube-hardening.svc.cluster.local:8085/argus-policies.git"
+  destinations:
+    - namespace: argus-policy-test
+      server: https://kubernetes.default.svc
+  clusterResourceWhitelist: []
+  namespaceResourceWhitelist:
+    - group: networking.k8s.io
+      kind: NetworkPolicy
+    - group: cilium.io
+      kind: CiliumNetworkPolicy
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: argus-policy-test-netpols
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: kube-hardening
+spec:
+  project: argus-policy-test
+  source:
+    repoURL: http://argus-gitops.kube-hardening.svc.cluster.local:8085/argus-policies.git
+    targetRevision: main
+    path: clusters/security-lab/namespaces/argus-policy-test/network-policies
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argus-policy-test
+  # Automated sync and unrestricted auto-prune are intentionally disabled!
+  # Argus Governance triggers explicit revision-pinned syncs for human-approved commits only.
+  syncPolicy:
+    syncOptions:
+      - Validate=true
