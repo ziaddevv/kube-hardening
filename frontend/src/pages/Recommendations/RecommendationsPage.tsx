@@ -194,7 +194,7 @@ export const RecommendationsPage: React.FC = () => {
     <div className="flex h-full min-h-0">
       <div className="min-w-0 flex-1 overflow-auto p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h1 className="text-lg font-semibold tracking-tight text-fg">AI Security Recommendations</h1>
+          <h1 className="text-lg font-semibold tracking-tight text-fg">AI Refinements</h1>
         </div>
 
         {/* Runtime API Key Setup */}

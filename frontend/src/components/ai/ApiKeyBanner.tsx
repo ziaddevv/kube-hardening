@@ -15,7 +15,6 @@ export const ApiKeyBanner: React.FC<ApiKeyBannerProps> = ({ aiStatus }) => {
 
   const [apiKeyInput, setApiKeyInput] = useState('');
   const [showEditor, setShowEditor] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
 
   if (!aiStatus) return null;
 
@@ -28,23 +27,19 @@ export const ApiKeyBanner: React.FC<ApiKeyBannerProps> = ({ aiStatus }) => {
     e.preventDefault();
     const trimmed = apiKeyInput.trim();
     if (trimmed.length < 8) return;
-    setFeedback(null);
     setMutation.mutate(trimmed, {
-      onSuccess: (res) => {
+      onSuccess: () => {
         // Clear immediately from component memory so the key never lingers in DOM state.
         setApiKeyInput('');
         setShowEditor(false);
-        setFeedback(res.notice);
       },
     });
   };
 
   const handleClear = () => {
-    setFeedback(null);
     clearMutation.mutate(undefined, {
-      onSuccess: (res) => {
+      onSuccess: () => {
         setApiKeyInput('');
-        setFeedback(res.notice);
       },
     });
   };
@@ -125,9 +120,6 @@ export const ApiKeyBanner: React.FC<ApiKeyBannerProps> = ({ aiStatus }) => {
       )}
       {clearMutation.isError && (
         <NoticeBanner tone="error">{(clearMutation.error as Error).message}</NoticeBanner>
-      )}
-      {feedback && !setMutation.isError && !clearMutation.isError && (
-        <div className="text-[11px] text-emerald-500">{feedback}</div>
       )}
     </div>
   );

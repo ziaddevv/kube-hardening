@@ -102,8 +102,8 @@ describe('Dashboard pages, inspection panels & security rendering', () => {
     });
 
     renderWithProviders(<SystemHealthPage />);
-    expect(await screen.findByText(/Telemetry or Pipeline Degradation Detected/i)).toBeInTheDocument();
-    expect(screen.getByText(/Yes \(enforced\)/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Yes \(enforced\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/stale/i)).toBeInTheDocument();
     expect(screen.getByText(/1430 MB/i)).toBeInTheDocument();
   });
 

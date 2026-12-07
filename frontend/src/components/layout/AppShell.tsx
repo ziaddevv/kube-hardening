@@ -32,7 +32,7 @@ const NAV_ITEMS = [
   { to: '/workloads', label: 'Workloads', icon: Box, end: false },
   { to: '/flows', label: 'Network Flows', icon: Activity, end: false },
   { to: '/policies', label: 'Policies', icon: Shield, end: false },
-  { to: '/recommendations', label: 'AI Recommendations', icon: Sparkles, end: false },
+  { to: '/recommendations', label: 'AI Refinements', icon: Sparkles, end: false },
   { to: '/drift', label: 'Drift Detection', icon: GitBranch, end: false },
   { to: '/health', label: 'System Health', icon: HeartPulse, end: false },
 ] as const;

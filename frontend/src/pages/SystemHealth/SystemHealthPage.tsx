@@ -11,7 +11,7 @@ import {
 import { useDashboard } from '../../context/DashboardContext';
 import { useSystemStatus } from '../../hooks/useApi';
 import { formatBytes, formatNumber, formatTimestamp } from '../../utils/format';
-import { Badge, Card, ErrorState, LoadingState, NoticeBanner } from '../../components/ui/Primitives';
+import { Badge, Card, ErrorState, LoadingState } from '../../components/ui/Primitives';
 
 function statusTone(status: string): 'emerald' | 'amber' | 'rose' | 'neutral' {
   switch (status) {
@@ -53,26 +53,12 @@ export const SystemHealthPage: React.FC = () => {
   const st = statusQuery.data;
   if (!st) return null;
 
-  const hasCollectionDegradation =
-    st.collection.status !== 'active' ||
-    st.processing.status === 'backlog' ||
-    st.health_counters_24h.hubble_stream_interruptions > 0 ||
-    st.health_counters_24h.hubble_lost_events > 0 ||
-    st.health_counters_24h.collector_dropped_events > 0 ||
-    st.health_counters_24h.retention_gaps > 0;
-
   return (
     <div className="mx-auto max-w-7xl space-y-5 p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-lg font-semibold tracking-tight text-fg">System Health</h1>
         <span className="font-mono text-[11px] text-fg-muted">Checked {formatTimestamp(st.checked_at)}</span>
       </div>
-
-      {hasCollectionDegradation && (
-        <NoticeBanner tone="warning" title="Telemetry or Pipeline Degradation Detected">
-          Database connectivity alone does not guarantee complete telemetry. Inspect collection status, processing backlog, and 24-hour interruption/loss counters below before relying on observed network edges.
-        </NoticeBanner>
-      )}
 
       {/* Subsystem Status Grid */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
