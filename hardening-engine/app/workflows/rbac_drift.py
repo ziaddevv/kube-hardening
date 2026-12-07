@@ -43,6 +43,57 @@ def _perm_key(p: dict[str, Any]) -> tuple[str, str, str, str, str, str]:
     )
 
 
+def _flatten_aal_ops(aal: dict[str, Any], sid: str, sname: str, default_ns: str, shared_ambig: bool) -> list[dict[str, Any]]:
+    """Normalize both Go API AggregatedAuditLog (authorized_operations/denied_operations/other_operations)
+    and compact test fixtures (operations) into a unified list."""
+    out: list[dict[str, Any]] = []
+    if isinstance(aal.get("operations"), list):
+        for op in aal["operations"]:
+            out.append(
+                {
+                    "service_account_id": sid,
+                    "service_account_name": sname,
+                    "api_group": str(op.get("api_group") or ""),
+                    "resource": str(op.get("resource") or ""),
+                    "subresource": str(op.get("subresource") or ""),
+                    "verb": str(op.get("verb") or ""),
+                    "target_namespace": str(op.get("target_namespace") or op.get("namespace") or default_ns),
+                    "authorization_decision": str(op.get("authorization_decision") or "unknown"),
+                    "event_count": int(op.get("event_count") or op.get("authorized_count") or 0),
+                    "allowed_count": int(op.get("allowed_count") or op.get("authorized_count") or 0),
+                    "denied_count": int(op.get("denied_count") or 0),
+                    "resource_name": str(op.get("resource_name") or ""),
+                    "shared_workload_ambiguity": shared_ambig,
+                }
+            )
+    for bucket, default_dec in (
+        ("authorized_operations", "allowed"),
+        ("denied_operations", "denied"),
+        ("other_operations", "unknown"),
+    ):
+        for op in aal.get(bucket) or []:
+            auth_cnt = int(op.get("authorized_count") or 0)
+            den_cnt = int(op.get("denied_count") or 0)
+            out.append(
+                {
+                    "service_account_id": sid,
+                    "service_account_name": sname,
+                    "api_group": str(op.get("api_group") or ""),
+                    "resource": str(op.get("resource") or ""),
+                    "subresource": str(op.get("subresource") or ""),
+                    "verb": str(op.get("verb") or ""),
+                    "target_namespace": str(op.get("target_namespace") or default_ns),
+                    "authorization_decision": default_dec,
+                    "event_count": auth_cnt + den_cnt + int(op.get("unknown_count") or 0),
+                    "allowed_count": auth_cnt,
+                    "denied_count": den_cnt,
+                    "resource_name": str(op.get("resource_name") or ""),
+                    "shared_workload_ambiguity": shared_ambig,
+                }
+            )
+    return out
+
+
 async def _collect_rbac_snapshot(
     *,
     argus_client: ArgusAPIClient,
@@ -98,55 +149,43 @@ async def _collect_rbac_snapshot(
         if win_end is None and aal.get("window_end"):
             win_end = _parse_ts(aal.get("window_end"))
 
-        for op in aal.get("operations") or []:
-            observed_ops.append(
-                {
-                    "service_account_id": sid,
-                    "service_account_name": sname,
-                    "api_group": str(op.get("api_group") or ""),
-                    "resource": str(op.get("resource") or ""),
-                    "subresource": str(op.get("subresource") or ""),
-                    "verb": str(op.get("verb") or ""),
-                    "target_namespace": str(op.get("namespace") or namespace),
-                    "authorization_decision": str(op.get("authorization_decision") or "unknown"),
-                    "event_count": int(op.get("event_count") or 0),
-                    "allowed_count": int(op.get("allowed_count") or 0),
-                    "denied_count": int(op.get("denied_count") or 0),
-                    "sample_resource_names": list(op.get("sample_resource_names") or [])[:5],
-                    "shared_workload_ambiguity": bool(
-                        (ctx.get("identity") or {}).get("shared_workload_ambiguity")
-                    ),
-                }
-            )
+        shared_ambig = bool((ctx.get("identity") or {}).get("shared_workload_ambiguity"))
+        observed_ops.extend(_flatten_aal_ops(aal, sid, sname, namespace, shared_ambig))
 
         inv = ctx.get("permission_inventory") or {}
         for p in inv.get("granted_permissions") or []:
+            sources = p.get("sources") or []
+            first_src = sources[0] if isinstance(sources, list) and sources else {}
+            res_name = str(p.get("resource") or "")
+            sub_name = str(p.get("subresource") or "")
+            full_res = f"{res_name}/{sub_name}" if sub_name and "/" not in res_name else res_name
+            ns_scope = str(p.get("namespace_scope") if "namespace_scope" in p else p.get("namespace") or "")
             granted_perms.append(
                 {
                     "service_account_id": sid,
                     "service_account_name": sname,
                     "api_group": str(p.get("api_group") or ""),
-                    "resource": str(p.get("resource") or ""),
-                    "subresource": str(p.get("subresource") or ""),
+                    "resource": res_name,
+                    "subresource": sub_name,
                     "verb": str(p.get("verb") or ""),
-                    "scope": str(p.get("scope") or "namespace"),
-                    "namespace": str(p.get("namespace") or namespace),
-                    "source_role": str(p.get("source_role") or ""),
-                    "source_role_kind": str(p.get("source_role_kind") or ""),
-                    "source_binding": str(p.get("source_binding") or ""),
-                    "source_binding_kind": str(p.get("source_binding_kind") or ""),
-                    "is_wildcard": bool(p.get("is_wildcard")),
-                    "is_sensitive": bool(p.get("is_sensitive")),
+                    "scope": "cluster" if ns_scope == "" and p.get("scope") != "namespace" else "namespace",
+                    "namespace": ns_scope or namespace,
+                    "source_role": str(p.get("source_role") or first_src.get("role_name") or ""),
+                    "source_role_kind": str(p.get("source_role_kind") or first_src.get("role_kind") or ""),
+                    "source_binding": str(p.get("source_binding") or first_src.get("binding_name") or ""),
+                    "source_binding_kind": str(p.get("source_binding_kind") or first_src.get("binding_kind") or ""),
+                    "is_wildcard": bool(p.get("is_wildcard") or p.get("has_wildcard")),
+                    "is_sensitive": bool(p.get("is_sensitive") or full_res.lower() in SENSITIVE_RESOURCES),
                 }
             )
         for r in inv.get("roles") or []:
             rid = str(r.get("id") or r.get("name") or "")
-            rv = str(r.get("resource_version") or r.get("rule_count") or "")
+            rv = str(r.get("resource_version") or len(r.get("rules") or []))
             if rid:
                 versions[f"role:{rid}"] = rv
         for b in inv.get("bindings") or []:
             bid = str(b.get("id") or b.get("name") or "")
-            rv = str(b.get("resource_version") or b.get("role_ref", {}).get("name") or "")
+            rv = str(b.get("resource_version") or (b.get("role_ref") or {}).get("name") or "")
             if bid:
                 versions[f"binding:{bid}"] = rv
 

@@ -231,13 +231,14 @@ def _extract_evidence_from_payload(payload: Any, fallback_id: str) -> list[str]:
                     refs.append(f"audit:{ev['id']}")
                 if ev.get("audit_id"):
                     refs.append(str(ev["audit_id"]))
-    if isinstance(payload.get("operations"), list):
-        for op in payload["operations"][:40]:
-            if isinstance(op, dict) and op.get("resource") and op.get("verb"):
-                res = str(op["resource"])
-                sub = str(op.get("subresource") or "")
-                full_res = f"{res}/{sub}" if sub and "/" not in res else res
-                refs.append(f"op:{op['verb']}:{full_res}")
+    for op_bucket in ("operations", "authorized_operations", "denied_operations", "other_operations"):
+        if isinstance(payload.get(op_bucket), list):
+            for op in payload[op_bucket][:40]:
+                if isinstance(op, dict) and op.get("resource") and op.get("verb"):
+                    res = str(op["resource"])
+                    sub = str(op.get("subresource") or "")
+                    full_res = f"{res}/{sub}" if sub and "/" not in res else res
+                    refs.append(f"op:{op['verb']}:{full_res}")
     if payload.get("id"):
         refs.append(str(payload["id"]))
     if payload.get("uid"):

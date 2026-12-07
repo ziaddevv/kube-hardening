@@ -125,6 +125,16 @@ def build_hardening_graph(
         bindings = list(inv.get("bindings") or [])
         aal = sec_ctx.get("aggregated_audit_logs") or {}
         observed_ops = list(aal.get("operations") or [])
+        for bucket, default_dec in (
+            ("authorized_operations", "allowed"),
+            ("denied_operations", "denied"),
+            ("other_operations", "unknown"),
+        ):
+            for op in aal.get(bucket) or []:
+                if isinstance(op, dict):
+                    merged = dict(op)
+                    merged.setdefault("authorization_decision", default_dec)
+                    observed_ops.append(merged)
         findings = list(sec_ctx.get("security_findings") or [])
 
         evidence_ids: set[str] = {
@@ -143,15 +153,26 @@ def build_hardening_graph(
             if isinstance(aw, dict):
                 if aw.get("workload_id"):
                     evidence_ids.add(str(aw["workload_id"]))
-                if aw.get("workload_name"):
+                aw_name = aw.get("workload_name") or aw.get("name")
+                aw_kind = aw.get("workload_kind") or aw.get("kind") or "Workload"
+                if aw_name:
                     if not wl_name_first:
-                        wl_name_first = str(aw["workload_name"])
-                    affected_subjects.append(f"{aw.get('workload_kind', 'Workload')}:{sa_ns}/{aw['workload_name']}")
+                        wl_name_first = str(aw_name)
+                    affected_subjects.append(f"{aw_kind}:{sa_ns}/{aw_name}")
 
         shared_role_names: set[str] = set()
         system_role_names: set[str] = set()
         original_manifests: list[dict[str, Any]] = []
         original_yaml_parts: list[str] = []
+
+        for gp in granted_perms:
+            if isinstance(gp, dict):
+                for src in gp.get("sources") or []:
+                    if isinstance(src, dict):
+                        if src.get("is_shared_role") and src.get("role_name"):
+                            shared_role_names.add(str(src["role_name"]))
+                        if src.get("is_system_role") and src.get("role_name"):
+                            system_role_names.add(str(src["role_name"]))
 
         for r in roles:
             if not isinstance(r, dict):
@@ -163,13 +184,14 @@ def build_hardening_graph(
                 evidence_ids.update({rid, f"role:{rid}"})
             if ruid:
                 evidence_ids.update({ruid, f"role:{ruid}", f"{cid}:{ruid}"})
-            if r.get("shared_by_multiple_subjects"):
+            if r.get("shared_by_multiple_subjects") or int(r.get("bound_subjects_count") or 0) > 1:
                 shared_role_names.add(rname)
             if r.get("is_system_managed") or rname.startswith("system:"):
                 system_role_names.add(rname)
-            if r.get("raw_configuration") and not r.get("is_system_managed"):
-                original_manifests.append(r["raw_configuration"])
-                original_yaml_parts.append(yaml.safe_dump(r["raw_configuration"], sort_keys=False, width=120).strip())
+            raw_cfg = r.get("configuration") or r.get("raw_configuration")
+            if raw_cfg and not r.get("is_system_managed"):
+                original_manifests.append(raw_cfg)
+                original_yaml_parts.append(yaml.safe_dump(raw_cfg, sort_keys=False, width=120).strip())
 
         for b in bindings:
             if not isinstance(b, dict):
@@ -187,9 +209,10 @@ def build_hardening_graph(
             try:
                 role_detail = await argus_client.get_rbac_role(target_role_id)
                 role_obj = role_detail.get("role") or {}
-                if role_obj.get("raw_configuration"):
-                    original_manifests = [role_obj["raw_configuration"]]
-                    original_yaml_parts = [yaml.safe_dump(role_obj["raw_configuration"], sort_keys=False, width=120).strip()]
+                raw_cfg = role_obj.get("configuration") or role_obj.get("raw_configuration")
+                if raw_cfg:
+                    original_manifests = [raw_cfg]
+                    original_yaml_parts = [yaml.safe_dump(raw_cfg, sort_keys=False, width=120).strip()]
                 if role_obj.get("uid"):
                     evidence_ids.update({str(role_obj["uid"]), target_role_id})
             except ArgusAPIError:
@@ -211,7 +234,7 @@ def build_hardening_graph(
             deid = str(drift_ev["drift_event_id"])
             evidence_ids.update({deid, f"rbac-drift:{deid}"})
 
-        audit_health = status_data.get("audit") or sec_ctx.get("audit_collection_health") or {}
+        audit_health = status_data.get("audit") or sec_ctx.get("collection_quality") or sec_ctx.get("audit_collection_health") or {}
         audit_degraded = (
             str(audit_health.get("status") or "unknown") not in ("active", "ok")
             or int(audit_health.get("audit_dropped_24h") or 0) > 0
