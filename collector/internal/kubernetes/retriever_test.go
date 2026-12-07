@@ -98,6 +98,15 @@ func coreDiscoveryLists(includeCilium bool) []*metav1.APIResourceList {
 				{Name: "networkpolicies", Kind: "NetworkPolicy", Namespaced: true},
 			},
 		},
+		{
+			GroupVersion: "rbac.authorization.k8s.io/v1",
+			APIResources: []metav1.APIResource{
+				{Name: "roles", Kind: "Role", Namespaced: true},
+				{Name: "rolebindings", Kind: "RoleBinding", Namespaced: true},
+				{Name: "clusterroles", Kind: "ClusterRole", Namespaced: false},
+				{Name: "clusterrolebindings", Kind: "ClusterRoleBinding", Namespaced: false},
+			},
+		},
 	}
 	if includeCilium {
 		lists = append(lists, &metav1.APIResourceList{
@@ -128,7 +137,11 @@ func newFakeDynamicClient(objects ...runtime.Object) *dynamicfake.FakeDynamicCli
 		{Group: "batch", Version: "v1", Resource: "jobs"}:                                 "JobList",
 		{Group: "batch", Version: "v1", Resource: "cronjobs"}:                             "CronJobList",
 		{Group: "discovery.k8s.io", Version: "v1", Resource: "endpointslices"}:            "EndpointSliceList",
-		{Group: "networking.k8s.io", Version: "v1", Resource: "networkpolicies"}:          "NetworkPolicyList",
+		{Group: "networking.k8s.io", Version: "v1", Resource: "networkpolicies"}:                "NetworkPolicyList",
+		{Group: "rbac.authorization.k8s.io", Version: "v1", Resource: "roles"}:                  "RoleList",
+		{Group: "rbac.authorization.k8s.io", Version: "v1", Resource: "rolebindings"}:           "RoleBindingList",
+		{Group: "rbac.authorization.k8s.io", Version: "v1", Resource: "clusterroles"}:           "ClusterRoleList",
+		{Group: "rbac.authorization.k8s.io", Version: "v1", Resource: "clusterrolebindings"}:    "ClusterRoleBindingList",
 		{Group: "cilium.io", Version: "v2", Resource: "ciliumnetworkpolicies"}:            "CiliumNetworkPolicyList",
 		{Group: "cilium.io", Version: "v2", Resource: "ciliumclusterwidenetworkpolicies"}: "CiliumClusterwideNetworkPolicyList",
 		{Group: "cilium.io", Version: "v2", Resource: "ciliumendpoints"}:                  "CiliumEndpointList",

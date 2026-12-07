@@ -35,10 +35,14 @@ const (
 	DefaultPostgresFlushInterval  = 250 * time.Millisecond
 	DefaultProcessingInterval     = 2 * time.Second
 	// Realistic defaults sized for the local 2 GiB PostgreSQL PVC (~50 flows/s -> ~440 MB/h raw, ~190 MB/h normalized).
-	DefaultRetentionRaw        = 1 * time.Hour
-	DefaultRetentionNormalized = 2 * time.Hour
-	DefaultRetentionEdges      = 7 * 24 * time.Hour
-	DefaultRetentionHistory    = 7 * 24 * time.Hour
+	DefaultRetentionRaw             = 1 * time.Hour
+	DefaultRetentionNormalized      = 2 * time.Hour
+	DefaultRetentionEdges           = 7 * 24 * time.Hour
+	DefaultRetentionHistory         = 7 * 24 * time.Hour
+	DefaultRetentionAuditRaw        = 2 * time.Hour
+	DefaultRetentionAuditNormalized = 6 * time.Hour
+	DefaultRetentionAuditAggregated = 7 * 24 * time.Hour
+	DefaultAuditPollInterval        = 500 * time.Millisecond
 	DefaultRetentionInterval   = 5 * time.Minute
 	DefaultStorageBudgetMB     = 2048
 	DefaultStorageWarnPct      = 70
@@ -88,10 +92,21 @@ type Config struct {
 	RetentionNormalized      time.Duration `json:"retention_normalized"`
 	RetentionEdges           time.Duration `json:"retention_edges"`
 	RetentionResourceHistory time.Duration `json:"retention_resource_history"`
+	RetentionAuditRaw        time.Duration `json:"retention_audit_raw"`
+	RetentionAuditNormalized time.Duration `json:"retention_audit_normalized"`
+	RetentionAuditAggregated time.Duration `json:"retention_audit_aggregated"`
 	RetentionInterval        time.Duration `json:"retention_interval"`
 	StorageBudgetMB          int64         `json:"storage_budget_mb"`
 	StorageWarnPct           int           `json:"storage_warn_pct"`
 	StorageCriticalPct       int           `json:"storage_critical_pct"`
+
+	EnableHubble        bool          `json:"enable_hubble"`
+	EnableK8s           bool          `json:"enable_k8s"`
+	EnableAudit         bool          `json:"enable_audit"`
+	AuditLogPath        string        `json:"audit_log_path"`
+	AuditCheckpointPath string        `json:"audit_checkpoint_path"`
+	AuditPollInterval   time.Duration `json:"audit_poll_interval"`
+	AuditExcludeUsers   []string      `json:"audit_exclude_users"`
 
 	OutputDir          string        `json:"output_dir"`
 	OutputMaxFileBytes int64         `json:"output_max_file_bytes"`
@@ -131,10 +146,17 @@ func Defaults() Config {
 		RetentionNormalized:      DefaultRetentionNormalized,
 		RetentionEdges:           DefaultRetentionEdges,
 		RetentionResourceHistory: DefaultRetentionHistory,
+		RetentionAuditRaw:        DefaultRetentionAuditRaw,
+		RetentionAuditNormalized: DefaultRetentionAuditNormalized,
+		RetentionAuditAggregated: DefaultRetentionAuditAggregated,
 		RetentionInterval:        DefaultRetentionInterval,
 		StorageBudgetMB:          DefaultStorageBudgetMB,
 		StorageWarnPct:           DefaultStorageWarnPct,
 		StorageCriticalPct:       DefaultStorageCriticalPct,
+		EnableHubble:             true,
+		EnableK8s:                true,
+		EnableAudit:              false,
+		AuditPollInterval:        DefaultAuditPollInterval,
 		OutputDir:                DefaultOutputDir,
 		OutputMaxFileBytes:       DefaultMaxFileBytes,
 		OutputQueueSize:          DefaultQueueSize,
@@ -222,7 +244,16 @@ func Load(args []string) (Config, error) {
 	fs.DurationVar(&cfg.RetentionNormalized, "retention-normalized", cfg.RetentionNormalized, "Retention duration for aggregated normalized_flows")
 	fs.DurationVar(&cfg.RetentionEdges, "retention-edges", cfg.RetentionEdges, "Retention duration for communication_edges")
 	fs.DurationVar(&cfg.RetentionResourceHistory, "retention-resource-history", cfg.RetentionResourceHistory, "Retention duration for resource_history")
+	fs.DurationVar(&cfg.RetentionAuditRaw, "retention-audit-raw", cfg.RetentionAuditRaw, "Retention duration for processed raw audit_events")
+	fs.DurationVar(&cfg.RetentionAuditNormalized, "retention-audit-normalized", cfg.RetentionAuditNormalized, "Retention duration for aggregated normalized_audit_events")
+	fs.DurationVar(&cfg.RetentionAuditAggregated, "retention-audit-aggregated", cfg.RetentionAuditAggregated, "Retention duration for aggregated_audit_permissions")
 	fs.DurationVar(&cfg.RetentionInterval, "retention-interval", cfg.RetentionInterval, "Interval between bounded retention cleanup passes")
+	fs.BoolVar(&cfg.EnableHubble, "enable-hubble", cfg.EnableHubble, "Enable Hubble Relay network flow collection")
+	fs.BoolVar(&cfg.EnableK8s, "enable-k8s", cfg.EnableK8s, "Enable Kubernetes configuration & RBAC inventory retrieval")
+	fs.BoolVar(&cfg.EnableAudit, "enable-audit", cfg.EnableAudit, "Enable Kubernetes JSON audit log file tailing")
+	fs.StringVar(&cfg.AuditLogPath, "audit-log-path", cfg.AuditLogPath, "Path to Kubernetes JSON audit log file")
+	fs.StringVar(&cfg.AuditCheckpointPath, "audit-checkpoint-path", cfg.AuditCheckpointPath, "Optional local JSON checkpoint file path for audit tailer")
+	fs.DurationVar(&cfg.AuditPollInterval, "audit-poll-interval", cfg.AuditPollInterval, "Polling interval for audit log tailer")
 	fs.Int64Var(&cfg.StorageBudgetMB, "storage-budget-mb", cfg.StorageBudgetMB, "Configured PostgreSQL volume budget in MiB for capacity warnings")
 	fs.IntVar(&cfg.StorageWarnPct, "storage-warn-pct", cfg.StorageWarnPct, "PostgreSQL storage warning threshold percentage")
 	fs.IntVar(&cfg.StorageCriticalPct, "storage-critical-pct", cfg.StorageCriticalPct, "PostgreSQL storage critical threshold percentage")
@@ -278,8 +309,11 @@ func (c Config) Validate() error {
 	default:
 		return fmt.Errorf("invalid execution_mode %q: must be %q or %q", c.ExecutionMode, ModeLocal, ModeInCluster)
 	}
-	if strings.TrimSpace(c.HubbleAddress) == "" {
-		return errors.New("hubble_address must not be empty")
+	if c.EnableHubble && strings.TrimSpace(c.HubbleAddress) == "" {
+		return errors.New("hubble_address must not be empty when enable_hubble is true")
+	}
+	if c.EnableAudit && strings.TrimSpace(c.AuditLogPath) == "" {
+		return errors.New("audit_log_path must be set when enable_audit is true")
 	}
 	if (c.HubbleTLSCertFile != "") != (c.HubbleTLSKeyFile != "") {
 		return errors.New("hubble_tls_cert_file and hubble_tls_key_file must both be set together")
@@ -547,6 +581,32 @@ func applyEnv(cfg *Config) error {
 	}
 	if err := setBool("ENABLE_PROCESSING", &cfg.EnableProcessing); err != nil {
 		return err
+	}
+	if err := setBool("ENABLE_HUBBLE", &cfg.EnableHubble); err != nil {
+		return err
+	}
+	if err := setBool("ENABLE_K8S", &cfg.EnableK8s); err != nil {
+		return err
+	}
+	if err := setBool("ENABLE_AUDIT", &cfg.EnableAudit); err != nil {
+		return err
+	}
+	setStr("AUDIT_LOG_PATH", &cfg.AuditLogPath)
+	setStr("AUDIT_CHECKPOINT_PATH", &cfg.AuditCheckpointPath)
+	if err := setDuration("AUDIT_POLL_INTERVAL", &cfg.AuditPollInterval); err != nil {
+		return err
+	}
+	if err := setDuration("RETENTION_AUDIT_RAW", &cfg.RetentionAuditRaw); err != nil {
+		return err
+	}
+	if err := setDuration("RETENTION_AUDIT_NORMALIZED", &cfg.RetentionAuditNormalized); err != nil {
+		return err
+	}
+	if err := setDuration("RETENTION_AUDIT_AGGREGATED", &cfg.RetentionAuditAggregated); err != nil {
+		return err
+	}
+	if v, ok := os.LookupEnv("AUDIT_EXCLUDE_USERS"); ok {
+		cfg.AuditExcludeUsers = splitCSV(v)
 	}
 	if err := setInt("PG_MAX_CONNS", &cfg.PostgresMaxConns); err != nil {
 		return err

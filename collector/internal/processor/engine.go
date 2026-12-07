@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/kube-hardening/collector/internal/aggregation"
+	"github.com/kube-hardening/collector/internal/audit"
 	"github.com/kube-hardening/collector/internal/identity"
 	"github.com/kube-hardening/collector/internal/normalization"
 	"github.com/kube-hardening/collector/internal/storage/postgres"
@@ -17,14 +18,17 @@ import (
 // RetentionPolicy configures bounded cleanup windows for each historical table.
 // Current Kubernetes resource inventory (resources table) is NEVER deleted by retention.
 type RetentionPolicy struct {
-	RawNetworkEvents   time.Duration
-	NormalizedFlows    time.Duration
-	CommunicationEdges time.Duration
-	ResourceHistory    time.Duration
-	DeleteBatchLimit   int
-	StorageBudgetMB    int64
-	StorageWarnPct     int
-	StorageCriticalPct int
+	RawNetworkEvents    time.Duration
+	NormalizedFlows     time.Duration
+	CommunicationEdges  time.Duration
+	ResourceHistory     time.Duration
+	RawAuditEvents      time.Duration
+	NormalizedAudit     time.Duration
+	AggregatedAudit     time.Duration
+	DeleteBatchLimit    int
+	StorageBudgetMB     int64
+	StorageWarnPct      int
+	StorageCriticalPct  int
 }
 
 // DefaultRetentionPolicy returns realistic local development defaults sized for a 2 GiB PVC.
@@ -34,6 +38,9 @@ func DefaultRetentionPolicy() RetentionPolicy {
 		NormalizedFlows:    2 * time.Hour,
 		CommunicationEdges: 7 * 24 * time.Hour,
 		ResourceHistory:    7 * 24 * time.Hour,
+		RawAuditEvents:     2 * time.Hour,
+		NormalizedAudit:    6 * time.Hour,
+		AggregatedAudit:    7 * 24 * time.Hour,
 		DeleteBatchLimit:   10000,
 		StorageBudgetMB:    2048,
 		StorageWarnPct:     70,
@@ -81,10 +88,11 @@ type RetentionResult struct {
 // Engine runs incremental, restart-safe normalization, identity resolution,
 // communication aggregation, and bounded data retention against PostgreSQL.
 type Engine struct {
-	store    *postgres.Store
-	resolver *identity.Resolver
-	opts     Options
-	logger   *slog.Logger
+	store     *postgres.Store
+	resolver  *identity.Resolver
+	auditRepo *audit.Repository
+	opts      Options
+	logger    *slog.Logger
 
 	flowsNormalized    atomic.Uint64
 	flowsAggregated    atomic.Uint64
@@ -130,11 +138,22 @@ func NewEngine(store *postgres.Store, opts Options) *Engine {
 		opts.Logger = slog.Default()
 	}
 
+	if opts.Retention.RawAuditEvents <= 0 {
+		opts.Retention.RawAuditEvents = 2 * time.Hour
+	}
+	if opts.Retention.NormalizedAudit <= 0 {
+		opts.Retention.NormalizedAudit = 6 * time.Hour
+	}
+	if opts.Retention.AggregatedAudit <= 0 {
+		opts.Retention.AggregatedAudit = 7 * 24 * time.Hour
+	}
+
 	return &Engine{
-		store:    store,
-		resolver: identity.NewResolver(identity.NewPostgresLookup(store)),
-		opts:     opts,
-		logger:   opts.Logger,
+		store:     store,
+		resolver:  identity.NewResolver(identity.NewPostgresLookup(store)),
+		auditRepo: audit.NewRepository(store, opts.Logger.With("subcomponent", "audit-processor")),
+		opts:      opts,
+		logger:    opts.Logger,
 	}
 }
 
@@ -157,6 +176,9 @@ func (e *Engine) Run(ctx context.Context) error {
 
 	// Run an initial catch-up pass right away on startup (restart-safe).
 	e.runProcessCycle(ctx)
+	if _, err := e.auditRepo.SyncServiceAccountWorkloads(ctx, e.opts.ClusterID); err != nil && ctx.Err() == nil {
+		e.logger.Warn("initial serviceaccount workload mapping sync error", "error", err)
+	}
 
 	for {
 		select {
@@ -173,6 +195,10 @@ func (e *Engine) Run(ctx context.Context) error {
 				e.logger.Warn("identity reconciliation error", "error", err)
 			} else if resolved > 0 {
 				e.logger.Info("reconciled previously unresolved flow identities", "reconciled", resolved)
+			}
+			if _, err := e.auditRepo.SyncServiceAccountWorkloads(ctx, e.opts.ClusterID); err != nil && ctx.Err() == nil {
+				e.processingErrors.Add(1)
+				e.logger.Warn("serviceaccount workload mapping sync error", "error", err)
 			}
 		case <-retentionTicker.C:
 			if res, err := e.RunRetention(ctx); err != nil && ctx.Err() == nil {
@@ -218,6 +244,39 @@ func (e *Engine) runProcessCycle(ctx context.Context) {
 			if ctx.Err() == nil {
 				e.processingErrors.Add(1)
 				e.logger.Warn("aggregation batch failed", "error", err)
+			}
+			break
+		}
+		if n < e.opts.AggregateBatchSize {
+			break
+		}
+	}
+	// Phase 7B: Incrementally normalize and aggregate Kubernetes audit logs.
+	for i := 0; i < 4; i++ {
+		if ctx.Err() != nil {
+			return
+		}
+		n, err := e.auditRepo.NormalizeBatch(ctx, e.opts.ClusterID, e.opts.NormalizeBatchSize)
+		if err != nil {
+			if ctx.Err() == nil {
+				e.processingErrors.Add(1)
+				e.logger.Warn("audit normalization batch failed", "error", err)
+			}
+			break
+		}
+		if n < e.opts.NormalizeBatchSize {
+			break
+		}
+	}
+	for i := 0; i < 4; i++ {
+		if ctx.Err() != nil {
+			return
+		}
+		n, err := e.auditRepo.AggregateBatch(ctx, e.opts.ClusterID, e.opts.AggregateBatchSize)
+		if err != nil {
+			if ctx.Err() == nil {
+				e.processingErrors.Add(1)
+				e.logger.Warn("audit aggregation batch failed", "error", err)
 			}
 			break
 		}
@@ -777,6 +836,11 @@ func (e *Engine) RunRetention(ctx context.Context) (RetentionResult, error) {
 				res.StorageStatus = "ok"
 			}
 		}
+	}
+
+	// Prune bounded audit tables so audit ingestion cannot exhaust the 2 GiB PVC.
+	if auditRetErr := e.auditRepo.PruneRetention(ctx, e.opts.ClusterID, e.opts.Retention.RawAuditEvents, e.opts.Retention.NormalizedAudit, e.opts.Retention.AggregatedAudit); auditRetErr != nil {
+		e.logger.Warn("audit retention cleanup failed", "error", auditRetErr)
 	}
 
 	e.retentionRuns.Add(1)

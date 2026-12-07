@@ -11,6 +11,7 @@ import (
 	"sync"
 	"syscall"
 
+	"github.com/kube-hardening/collector/internal/audit"
 	"github.com/kube-hardening/collector/internal/config"
 	"github.com/kube-hardening/collector/internal/hubble"
 	"github.com/kube-hardening/collector/internal/inventory"
@@ -130,6 +131,9 @@ func run(args []string) error {
 					NormalizedFlows:    cfg.RetentionNormalized,
 					CommunicationEdges: cfg.RetentionEdges,
 					ResourceHistory:    cfg.RetentionResourceHistory,
+					RawAuditEvents:     cfg.RetentionAuditRaw,
+					NormalizedAudit:    cfg.RetentionAuditNormalized,
+					AggregatedAudit:    cfg.RetentionAuditAggregated,
 					DeleteBatchLimit:   10000,
 					StorageBudgetMB:    cfg.StorageBudgetMB,
 					StorageWarnPct:     cfg.StorageWarnPct,
@@ -167,80 +171,123 @@ func run(args []string) error {
 		)
 	}()
 
-	restCfg, err := kubernetes.BuildRESTConfig(cfg.ExecutionMode, cfg.Kubeconfig, cfg.KubeContext)
-	if err != nil {
-		return fmt.Errorf("configure kubernetes client: %w", err)
-	}
-	dynClient, discoClient, err := kubernetes.NewClients(restCfg)
-	if err != nil {
-		return fmt.Errorf("initialize kubernetes clients: %w", err)
-	}
-
 	runCtx, cancelRun := context.WithCancel(ctx)
 	defer cancelRun()
 
-	flowCollector, err := hubble.NewCollector(hubble.Options{
-		ClusterID:      cfg.ClusterID,
-		Address:        cfg.HubbleAddress,
-		Insecure:       cfg.HubbleInsecure,
-		TLSServerName:  cfg.HubbleTLSServerName,
-		TLSCAFile:      cfg.HubbleTLSCAFile,
-		TLSCertFile:    cfg.HubbleTLSCertFile,
-		TLSKeyFile:     cfg.HubbleTLSKeyFile,
-		BackoffInitial: cfg.HubbleBackoffInit,
-		BackoffMax:     cfg.HubbleBackoffMax,
-		DialTimeout:    cfg.HubbleDialTimeout,
-		Filters: hubble.FilterConfig{
-			Namespaces: cfg.FilterNamespaces,
-			Verdicts:   cfg.FilterVerdicts,
-			Protocols:  cfg.FilterProtocols,
-			EventTypes: cfg.FilterEventTypes,
-		},
-		MaxFlowEvents: cfg.MaxFlowEvents,
-		OnMaxFlows:    cancelRun,
-		Logger:        logger.With("component", "hubble-collector"),
-	}, sink)
-	if err != nil {
-		return fmt.Errorf("initialize hubble collector: %w", err)
+	var (
+		flowCollector   *hubble.Collector
+		configRetriever *kubernetes.Retriever
+		auditTailer     *audit.FileTailer
+	)
+
+	if cfg.EnableK8s {
+		restCfg, err := kubernetes.BuildRESTConfig(cfg.ExecutionMode, cfg.Kubeconfig, cfg.KubeContext)
+		if err != nil {
+			return fmt.Errorf("configure kubernetes client: %w", err)
+		}
+		dynClient, discoClient, err := kubernetes.NewClients(restCfg)
+		if err != nil {
+			return fmt.Errorf("initialize kubernetes clients: %w", err)
+		}
+		configRetriever, err = kubernetes.NewRetriever(kubernetes.Options{
+			ClusterID:                cfg.ClusterID,
+			Namespaces:               cfg.FilterNamespaces,
+			ResyncPeriod:             cfg.K8sResyncPeriod,
+			IncludeConfigMapMetadata: cfg.IncludeConfigMapMetadata,
+			Logger:                   logger.With("component", "k8s-retriever"),
+		}, dynClient, discoClient, sink)
+		if err != nil {
+			return fmt.Errorf("initialize kubernetes retriever: %w", err)
+		}
+		if pgSink != nil {
+			pgSink.SetResourceResyncHandler(configRetriever.TriggerResync)
+		}
 	}
 
-	configRetriever, err := kubernetes.NewRetriever(kubernetes.Options{
-		ClusterID:                cfg.ClusterID,
-		Namespaces:               cfg.FilterNamespaces,
-		ResyncPeriod:             cfg.K8sResyncPeriod,
-		IncludeConfigMapMetadata: cfg.IncludeConfigMapMetadata,
-		Logger:                   logger.With("component", "k8s-retriever"),
-	}, dynClient, discoClient, sink)
-	if err != nil {
-		return fmt.Errorf("initialize kubernetes retriever: %w", err)
+	if cfg.EnableHubble {
+		flowCollector, err = hubble.NewCollector(hubble.Options{
+			ClusterID:      cfg.ClusterID,
+			Address:        cfg.HubbleAddress,
+			Insecure:       cfg.HubbleInsecure,
+			TLSServerName:  cfg.HubbleTLSServerName,
+			TLSCAFile:      cfg.HubbleTLSCAFile,
+			TLSCertFile:    cfg.HubbleTLSCertFile,
+			TLSKeyFile:     cfg.HubbleTLSKeyFile,
+			BackoffInitial: cfg.HubbleBackoffInit,
+			BackoffMax:     cfg.HubbleBackoffMax,
+			DialTimeout:    cfg.HubbleDialTimeout,
+			Filters: hubble.FilterConfig{
+				Namespaces: cfg.FilterNamespaces,
+				Verdicts:   cfg.FilterVerdicts,
+				Protocols:  cfg.FilterProtocols,
+				EventTypes: cfg.FilterEventTypes,
+			},
+			MaxFlowEvents: cfg.MaxFlowEvents,
+			OnMaxFlows:    cancelRun,
+			Logger:        logger.With("component", "hubble-collector"),
+		}, sink)
+		if err != nil {
+			return fmt.Errorf("initialize hubble collector: %w", err)
+		}
 	}
 
-	// If PostgresSink ever loses resource watch events during an extended DB outage,
-	// trigger a fresh synchronized ResourceSnapshot from the live informer cache.
-	if pgSink != nil {
-		pgSink.SetResourceResyncHandler(configRetriever.TriggerResync)
+	if cfg.EnableAudit {
+		if pgStore == nil {
+			return errors.New("enable_audit requires storage_mode postgres or both")
+		}
+		auditRepo := audit.NewRepository(pgStore, logger.With("component", "audit-repo"))
+		auditTailer, err = audit.NewFileTailer(audit.TailerOptions{
+			ClusterID:           cfg.ClusterID,
+			FilePath:            cfg.AuditLogPath,
+			LocalCheckpointPath: cfg.AuditCheckpointPath,
+			PollInterval:        cfg.AuditPollInterval,
+			BatchSize:           cfg.PostgresBatchSize,
+			FlushInterval:       cfg.PostgresFlushInterval,
+			QueueSize:           cfg.OutputQueueSize,
+			ExcludeUsers:        cfg.AuditExcludeUsers,
+			Logger:              logger.With("component", "audit-tailer"),
+			HealthStore:         pgStore,
+		}, auditRepo)
+		if err != nil {
+			return fmt.Errorf("initialize audit tailer: %w", err)
+		}
 	}
 
-	errCh := make(chan error, 3)
+	errCh := make(chan error, 4)
 	var wg sync.WaitGroup
 
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		if runErr := flowCollector.Run(runCtx); runErr != nil {
-			errCh <- fmt.Errorf("hubble collector: %w", runErr)
-			cancelRun()
-		}
-	}()
+	if flowCollector != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if runErr := flowCollector.Run(runCtx); runErr != nil {
+				errCh <- fmt.Errorf("hubble collector: %w", runErr)
+				cancelRun()
+			}
+		}()
+	}
 
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		if runErr := configRetriever.Run(runCtx); runErr != nil {
-			errCh <- fmt.Errorf("kubernetes retriever: %w", runErr)
-			cancelRun()
-		}
-	}()
+	if configRetriever != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if runErr := configRetriever.Run(runCtx); runErr != nil {
+				errCh <- fmt.Errorf("kubernetes retriever: %w", runErr)
+				cancelRun()
+			}
+		}()
+	}
+
+	if auditTailer != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if runErr := auditTailer.Run(runCtx); runErr != nil {
+				errCh <- fmt.Errorf("audit tailer: %w", runErr)
+				cancelRun()
+			}
+		}()
+	}
 
 	if procEngine != nil {
 		wg.Add(1)
@@ -261,18 +308,34 @@ func run(args []string) error {
 		errs = append(errs, e)
 	}
 
-	fStats := flowCollector.Stats()
-	rStats := configRetriever.Stats()
-	logArgs := []any{
-		"flows_received", fStats.FlowsReceived,
-		"lost_event_notices", fStats.LostEventNotices,
-		"stream_interruptions", fStats.StreamInterruptions,
-		"k8s_synced", rStats.Synced,
-		"k8s_snapshot_events", rStats.SnapshotEvents,
-		"k8s_added_events", rStats.AddedEvents,
-		"k8s_modified_events", rStats.ModifiedEvents,
-		"k8s_deleted_events", rStats.DeletedEvents,
-		"k8s_watch_errors", rStats.WatchErrors,
+	var logArgs []any
+	if flowCollector != nil {
+		fStats := flowCollector.Stats()
+		logArgs = append(logArgs,
+			"flows_received", fStats.FlowsReceived,
+			"lost_event_notices", fStats.LostEventNotices,
+			"stream_interruptions", fStats.StreamInterruptions,
+		)
+	}
+	if configRetriever != nil {
+		rStats := configRetriever.Stats()
+		logArgs = append(logArgs,
+			"k8s_synced", rStats.Synced,
+			"k8s_snapshot_events", rStats.SnapshotEvents,
+			"k8s_added_events", rStats.AddedEvents,
+			"k8s_modified_events", rStats.ModifiedEvents,
+			"k8s_deleted_events", rStats.DeletedEvents,
+			"k8s_watch_errors", rStats.WatchErrors,
+		)
+	}
+	if auditTailer != nil {
+		aStats := auditTailer.Stats()
+		logArgs = append(logArgs,
+			"audit_lines_read", aStats.LinesRead,
+			"audit_events_written", aStats.EventsWritten,
+			"audit_parse_errors", aStats.ParseErrors,
+			"audit_rotations", aStats.RotationsSeen,
+		)
 	}
 	if procEngine != nil {
 		pStats := procEngine.Stats()

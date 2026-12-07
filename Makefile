@@ -60,19 +60,20 @@ context-eval: ## Evaluate raw vs normalized vs Aggregated Network Log reduction 
 	cd collector && DATABASE_URL="postgres://$(POSTGRES_APP_USER):$${PASS}@127.0.0.1:5432/$(POSTGRES_DB)?sslmode=disable" \
 	go run ./cmd/context-export --cluster-id $(KIND_CLUSTER_NAME) --namespace "$${NAMESPACE:-boutique}" --window "$${WINDOW:-1h}" --eval-aggregation
 
-collector-docker: ## Build collector Docker image (v0.2.1) and load it into the security-lab kind cluster
-	docker build -t kube-hardening/collector:v0.2.1 ./collector
-	@if ! kind load docker-image kube-hardening/collector:v0.2.1 --name $(KIND_CLUSTER_NAME); then \
+collector-docker: ## Build collector Docker image (v0.3.0) and load it into the security-lab kind cluster
+	docker build -t kube-hardening/collector:v0.3.0 ./collector
+	@if ! kind load docker-image kube-hardening/collector:v0.3.0 --name $(KIND_CLUSTER_NAME); then \
 		echo "kind load failed (e.g. kind v0.32 vs containerd config v4); importing via ctr into kind nodes..."; \
 		for node in $$(kind get nodes --name $(KIND_CLUSTER_NAME)); do \
-			docker save kube-hardening/collector:v0.2.1 | docker exec -i "$$node" ctr --namespace=k8s.io images import --digests -; \
+			docker save kube-hardening/collector:v0.3.0 | docker exec -i "$$node" ctr --namespace=k8s.io images import --digests -; \
 		done; \
 	fi
 
-collector-deploy: ## Deploy the collector with read-only RBAC into the kube-hardening namespace
+collector-deploy: ## Deploy the collector and control-plane audit collector with read-only RBAC
 	kubectl --context $(KUBE_CONTEXT) apply -f deployments/collector/namespace.yaml
 	kubectl --context $(KUBE_CONTEXT) apply -f deployments/collector/
 	kubectl --context $(KUBE_CONTEXT) -n kube-hardening rollout status deployment/collector --timeout=2m
+	kubectl --context $(KUBE_CONTEXT) -n kube-hardening rollout status deployment/audit-collector --timeout=2m
 
 collector-undeploy: ## Remove the in-cluster collector deployment and RBAC
 	kubectl --context $(KUBE_CONTEXT) delete -f deployments/collector/ --ignore-not-found
