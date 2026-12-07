@@ -10,9 +10,12 @@ NS="${KUBE_HARDENING_NAMESPACE:-kube-hardening}"
 SECRET_NAME="postgres-credentials"
 API_SECRET_NAME="postgres-api-credentials"
 AI_SECRET_NAME="postgres-ai-credentials"
+GOV_SECRET_NAME="postgres-gov-credentials"
 RO_USER="${POSTGRES_RO_USER:-kube_hardening_ro}"
 AI_USER="${POSTGRES_AI_USER:-kube_hardening_ai}"
 AI_SCHEMA="${POSTGRES_AI_SCHEMA:-argus_ai}"
+GOV_USER="${POSTGRES_GOV_USER:-kube_hardening_gov}"
+GOV_SCHEMA="${POSTGRES_GOV_SCHEMA:-argus_gov}"
 
 log() {
   printf '\n[%s] %s\n' "$(date '+%H:%M:%S')" "$*"
@@ -70,6 +73,20 @@ else
     --from-literal="DATABASE_URL=${AI_DSN}" >/dev/null
 fi
 
+if kubectl --context "${KUBE_CONTEXT}" -n "${NS}" get secret "${GOV_SECRET_NAME}" >/dev/null 2>&1; then
+  log "Secret '${NS}/${GOV_SECRET_NAME}' already exists; preserving existing governance credentials."
+else
+  log "Generating dedicated governance credentials in Kubernetes Secret '${NS}/${GOV_SECRET_NAME}'..."
+  GOV_PASS="$(openssl rand -hex 20)"
+  GOV_DSN="postgres://${GOV_USER}:${GOV_PASS}@postgres.${NS}.svc.cluster.local:5432/${POSTGRES_DB}?sslmode=disable"
+
+  kubectl --context "${KUBE_CONTEXT}" -n "${NS}" create secret generic "${GOV_SECRET_NAME}" \
+    --from-literal="GOV_DB_USER=${GOV_USER}" \
+    --from-literal="GOV_DB_PASSWORD=${GOV_PASS}" \
+    --from-literal="GOV_DB_SCHEMA=${GOV_SCHEMA}" \
+    --from-literal="DATABASE_URL=${GOV_DSN}" >/dev/null
+fi
+
 log "Applying PostgreSQL declarative manifests..."
 kubectl --context "${KUBE_CONTEXT}" apply -f "${REPO_ROOT}/deployments/postgres/"
 
@@ -122,8 +139,41 @@ EOSQL
 EOSQL
 ' <<< "${AI_PASS_LIVE}"
 
-log "Verifying PostgreSQL roles (app user + read-only API user + AI engine user)..."
+log "Ensuring dedicated governance role '${GOV_USER}' owns schema '${GOV_SCHEMA}' with read-only access to public & argus_ai (and zero AI access to ${GOV_SCHEMA})..."
+GOV_PASS_LIVE="$(kubectl --context "${KUBE_CONTEXT}" -n "${NS}" get secret "${GOV_SECRET_NAME}" -o jsonpath='{.data.GOV_DB_PASSWORD}' | base64 -d)"
+kubectl --context "${KUBE_CONTEXT}" -n "${NS}" exec -i postgres-0 -- sh -c '
+  GOV_PASS="$(cat)"
+  psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "postgres" \
+    -v gov_user="'"${GOV_USER}"'" \
+    -v gov_pass="${GOV_PASS}" \
+    -v db_name="$POSTGRES_DB" <<-EOSQL
+    SELECT format('\''CREATE ROLE %I LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION'\'', :'\''gov_user'\'', :'\''gov_pass'\'')
+    WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'\''gov_user'\'')\gexec
+    SELECT format('\''ALTER ROLE %I WITH PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION'\'', :'\''gov_user'\'', :'\''gov_pass'\'')\gexec
+    SELECT format('\''GRANT CONNECT ON DATABASE %I TO %I'\'', :'\''db_name'\'', :'\''gov_user'\'')\gexec
+EOSQL
+  psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
+    -v gov_user="'"${GOV_USER}"'" \
+    -v gov_schema="'"${GOV_SCHEMA}"'" \
+    -v app_user="$APP_DB_USER" \
+    -v ai_user="'"${AI_USER}"'" \
+    -v ai_schema="'"${AI_SCHEMA}"'" <<-EOSQL
+    SELECT format('\''CREATE SCHEMA IF NOT EXISTS %I AUTHORIZATION %I'\'', :'\''gov_schema'\'', :'\''gov_user'\'')\gexec
+    SELECT format('\''ALTER ROLE %I IN DATABASE %I SET search_path = %I, public'\'', :'\''gov_user'\'', current_database(), :'\''gov_schema'\'')\gexec
+    SELECT format('\''REVOKE CREATE ON SCHEMA public FROM %I'\'', :'\''gov_user'\'')\gexec
+    SELECT format('\''GRANT USAGE ON SCHEMA public TO %I'\'', :'\''gov_user'\'')\gexec
+    SELECT format('\''GRANT SELECT ON ALL TABLES IN SCHEMA public TO %I'\'', :'\''gov_user'\'')\gexec
+    SELECT format('\''ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT SELECT ON TABLES TO %I'\'', :'\''app_user'\'', :'\''gov_user'\'')\gexec
+    SELECT format('\''GRANT USAGE ON SCHEMA %I TO %I'\'', :'\''ai_schema'\'', :'\''gov_user'\'')\gexec
+    SELECT format('\''GRANT SELECT ON ALL TABLES IN SCHEMA %I TO %I'\'', :'\''ai_schema'\'', :'\''gov_user'\'')\gexec
+    SELECT format('\''ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA %I GRANT SELECT ON TABLES TO %I'\'', :'\''ai_user'\'', :'\''ai_schema'\'', :'\''gov_user'\'')\gexec
+    SELECT format('\''REVOKE ALL ON SCHEMA %I FROM %I'\'', :'\''gov_schema'\'', :'\''ai_user'\'')\gexec
+    SELECT format('\''REVOKE ALL ON ALL TABLES IN SCHEMA %I FROM %I'\'', :'\''gov_schema'\'', :'\''ai_user'\'')\gexec
+EOSQL
+' <<< "${GOV_PASS_LIVE}"
+
+log "Verifying PostgreSQL roles (app + ro + ai + gov)..."
 kubectl --context "${KUBE_CONTEXT}" -n "${NS}" exec postgres-0 -- sh -c \
-  'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT rolname, rolsuper, rolcreaterole, rolcreatedb FROM pg_roles WHERE rolname IN ('\''$APP_DB_USER'\'', '\''"'"${RO_USER}"'"'\'', '\''"'"${AI_USER}"'"'\'') ORDER BY rolname;"'
+  'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT rolname, rolsuper, rolcreaterole, rolcreatedb FROM pg_roles WHERE rolname IN ('\''$APP_DB_USER'\'', '\''"'"${RO_USER}"'"'\'', '\''"'"${AI_USER}"'"'\'', '\''"'"${GOV_USER}"'"'\'') ORDER BY rolname;"'
 
 log "PostgreSQL deployment and least-privilege roles ready."
