@@ -1,0 +1,228 @@
+# Controlled RBAC Test Policies (strictly isolated to namespace argus-rbac-test; zero Secrets, zero ClusterRoleBindings)
+
+# --- 1. inventory-reader (Scenarios A & D) ---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: inventory-reader
+  namespace: argus-rbac-test
+  labels:
+    app.kubernetes.io/part-of: argus-rbac-test
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: inventory-reader-role
+  namespace: argus-rbac-test
+  labels:
+    app.kubernetes.io/part-of: argus-rbac-test
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: inventory-reader-binding
+  namespace: argus-rbac-test
+  labels:
+    app.kubernetes.io/part-of: argus-rbac-test
+subjects:
+  - kind: ServiceAccount
+    name: inventory-reader
+    namespace: argus-rbac-test
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: inventory-reader-role
+---
+# --- 2. pod-observer (Scenario B: Overprivileged Role needing refinement) ---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: pod-observer
+  namespace: argus-rbac-test
+  labels:
+    app.kubernetes.io/part-of: argus-rbac-test
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pod-observer-overprivileged
+  namespace: argus-rbac-test
+  labels:
+    app.kubernetes.io/part-of: argus-rbac-test
+    argus.security/scenario: "scenario-b-overprivileged"
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "configmaps", "services"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "update", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: pod-observer-overprivileged-binding
+  namespace: argus-rbac-test
+  labels:
+    app.kubernetes.io/part-of: argus-rbac-test
+subjects:
+  - kind: ServiceAccount
+    name: pod-observer
+    namespace: argus-rbac-test
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: pod-observer-overprivileged
+---
+# --- 3. config-writer (Scenario F: Overlapping RoleBindings + resourceNames scoping) ---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: config-writer
+  namespace: argus-rbac-test
+  labels:
+    app.kubernetes.io/part-of: argus-rbac-test
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: config-writer-role
+  namespace: argus-rbac-test
+  labels:
+    app.kubernetes.io/part-of: argus-rbac-test
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["argus-test-target"]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: config-writer-overlapping-role
+  namespace: argus-rbac-test
+  labels:
+    app.kubernetes.io/part-of: argus-rbac-test
+    argus.security/scenario: "scenario-f-overlapping"
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps", "services"]
+    verbs: ["get", "list", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: config-writer-binding-primary
+  namespace: argus-rbac-test
+  labels:
+    app.kubernetes.io/part-of: argus-rbac-test
+subjects:
+  - kind: ServiceAccount
+    name: config-writer
+    namespace: argus-rbac-test
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: config-writer-role
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: config-writer-binding-secondary
+  namespace: argus-rbac-test
+  labels:
+    app.kubernetes.io/part-of: argus-rbac-test
+subjects:
+  - kind: ServiceAccount
+    name: config-writer
+    namespace: argus-rbac-test
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: config-writer-overlapping-role
+---
+# --- 4. rare-worker (Scenario C & H: Rare conditional permission not executed initially) ---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: rare-worker
+  namespace: argus-rbac-test
+  labels:
+    app.kubernetes.io/part-of: argus-rbac-test
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: rare-worker-role
+  namespace: argus-rbac-test
+  labels:
+    app.kubernetes.io/part-of: argus-rbac-test
+    argus.security/scenario: "scenario-c-rare-permission"
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: rare-worker-binding
+  namespace: argus-rbac-test
+  labels:
+    app.kubernetes.io/part-of: argus-rbac-test
+subjects:
+  - kind: ServiceAccount
+    name: rare-worker
+    namespace: argus-rbac-test
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: rare-worker-role
+---
+# --- 5. shared-observer (Scenario E: Shared ServiceAccount AND Shared Role) ---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: shared-observer
+  namespace: argus-rbac-test
+  labels:
+    app.kubernetes.io/part-of: argus-rbac-test
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: shared-observer-role
+  namespace: argus-rbac-test
+  labels:
+    app.kubernetes.io/part-of: argus-rbac-test
+    argus.security/scenario: "scenario-e-shared-role"
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps", "services"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: shared-observer-binding
+  namespace: argus-rbac-test
+  labels:
+    app.kubernetes.io/part-of: argus-rbac-test
+subjects:
+  - kind: ServiceAccount
+    name: shared-observer
+    namespace: argus-rbac-test
+  - kind: ServiceAccount
+    name: pod-observer
+    namespace: argus-rbac-test
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: shared-observer-role

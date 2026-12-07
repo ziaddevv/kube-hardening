@@ -1,0 +1,44 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: argus-rbac-test
+  labels:
+    app.kubernetes.io/part-of: argus-rbac-test
+    argus.security/testbed: "true"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argus-test-inventory
+  namespace: argus-rbac-test
+  labels:
+    app.kubernetes.io/part-of: argus-rbac-test
+data:
+  catalog_version: "1.0.0"
+  environment: "controlled-rbac-lab"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argus-test-target
+  namespace: argus-rbac-test
+  labels:
+    app.kubernetes.io/part-of: argus-rbac-test
+data:
+  last_heartbeat: "initialized"
+  managed_by: "config-writer"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rbac-test-dummy-svc
+  namespace: argus-rbac-test
+  labels:
+    app.kubernetes.io/part-of: argus-rbac-test
+spec:
+  selector:
+    app.kubernetes.io/name: inventory-reader
+  ports:
+    - name: dummy
+      port: 8080
+      targetPort: 8080

@@ -1,0 +1,324 @@
+# Controlled RBAC Test Workloads in isolated namespace argus-rbac-test
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: inventory-reader
+  namespace: argus-rbac-test
+  labels:
+    app.kubernetes.io/name: inventory-reader
+    app.kubernetes.io/part-of: argus-rbac-test
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: inventory-reader
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: inventory-reader
+        app.kubernetes.io/part-of: argus-rbac-test
+    spec:
+      serviceAccountName: inventory-reader
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: kube-hardening/rbac-test-worker:v0.1.0
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: WORKER_MODE
+              value: "inventory-reader"
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: POLL_INTERVAL_SECONDS
+              value: "15"
+            - name: ENABLE_DENIED_PROBE
+              value: "true"
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
+            limits:
+              cpu: 50m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pod-observer
+  namespace: argus-rbac-test
+  labels:
+    app.kubernetes.io/name: pod-observer
+    app.kubernetes.io/part-of: argus-rbac-test
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: pod-observer
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: pod-observer
+        app.kubernetes.io/part-of: argus-rbac-test
+    spec:
+      serviceAccountName: pod-observer
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: kube-hardening/rbac-test-worker:v0.1.0
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: WORKER_MODE
+              value: "pod-observer"
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: POLL_INTERVAL_SECONDS
+              value: "15"
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
+            limits:
+              cpu: 50m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: config-writer
+  namespace: argus-rbac-test
+  labels:
+    app.kubernetes.io/name: config-writer
+    app.kubernetes.io/part-of: argus-rbac-test
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: config-writer
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: config-writer
+        app.kubernetes.io/part-of: argus-rbac-test
+    spec:
+      serviceAccountName: config-writer
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: kube-hardening/rbac-test-worker:v0.1.0
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: WORKER_MODE
+              value: "config-writer"
+            - name: TARGET_CONFIGMAP
+              value: "argus-test-target"
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: POLL_INTERVAL_SECONDS
+              value: "20"
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
+            limits:
+              cpu: 50m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rare-worker
+  namespace: argus-rbac-test
+  labels:
+    app.kubernetes.io/name: rare-worker
+    app.kubernetes.io/part-of: argus-rbac-test
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: rare-worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: rare-worker
+        app.kubernetes.io/part-of: argus-rbac-test
+      annotations:
+        argus.security/documented-rare-permission: "Requires create on core/events when RARE_EVENT_ENABLED=true"
+    spec:
+      serviceAccountName: rare-worker
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: kube-hardening/rbac-test-worker:v0.1.0
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: WORKER_MODE
+              value: "rare-worker"
+            - name: RARE_EVENT_ENABLED
+              value: "false"
+            - name: RARE_EVENT_RESOURCE
+              value: "events"
+            - name: RARE_EVENT_VERB
+              value: "create"
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: POLL_INTERVAL_SECONDS
+              value: "18"
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
+            limits:
+              cpu: 50m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shared-worker-a
+  namespace: argus-rbac-test
+  labels:
+    app.kubernetes.io/name: shared-worker-a
+    app.kubernetes.io/part-of: argus-rbac-test
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: shared-worker-a
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: shared-worker-a
+        app.kubernetes.io/part-of: argus-rbac-test
+    spec:
+      serviceAccountName: shared-observer
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: kube-hardening/rbac-test-worker:v0.1.0
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: WORKER_MODE
+              value: "shared-worker-a"
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: POLL_INTERVAL_SECONDS
+              value: "18"
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
+            limits:
+              cpu: 50m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shared-worker-b
+  namespace: argus-rbac-test
+  labels:
+    app.kubernetes.io/name: shared-worker-b
+    app.kubernetes.io/part-of: argus-rbac-test
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: shared-worker-b
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: shared-worker-b
+        app.kubernetes.io/part-of: argus-rbac-test
+    spec:
+      serviceAccountName: shared-observer
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: kube-hardening/rbac-test-worker:v0.1.0
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: WORKER_MODE
+              value: "shared-worker-b"
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: POLL_INTERVAL_SECONDS
+              value: "18"
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
+            limits:
+              cpu: 50m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
