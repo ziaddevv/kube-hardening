@@ -1,0 +1,1335 @@
+{
+  "service_account_id": "security-lab:argus-rbac-test:inventory-reader",
+  "principal_name": "system:serviceaccount:argus-rbac-test:inventory-reader",
+  "namespace": "argus-rbac-test",
+  "service_account_name": "inventory-reader",
+  "bindings": [
+    {
+      "id": "security-lab:d43ca2d6-cc02-4b7a-833a-08c43c728051",
+      "cluster_id": "security-lab",
+      "uid": "d43ca2d6-cc02-4b7a-833a-08c43c728051",
+      "kind": "ClusterRoleBinding",
+      "name": "system:basic-user",
+      "resource_version": "142",
+      "role_ref": {
+        "apiGroup": "rbac.authorization.k8s.io",
+        "kind": "ClusterRole",
+        "name": "system:basic-user"
+      },
+      "subjects": [
+        {
+          "kind": "Group",
+          "apiGroup": "rbac.authorization.k8s.io",
+          "name": "system:authenticated"
+        }
+      ],
+      "last_updated_at": "2026-12-07T17:11:59.831721Z",
+      "configuration": {
+        "kind": "ClusterRoleBinding",
+        "roleRef": {
+          "kind": "ClusterRole",
+          "name": "system:basic-user",
+          "apiGroup": "rbac.authorization.k8s.io"
+        },
+        "metadata": {
+          "uid": "d43ca2d6-cc02-4b7a-833a-08c43c728051",
+          "name": "system:basic-user",
+          "labels": {
+            "kubernetes.io/bootstrapping": "rbac-defaults"
+          },
+          "annotations": {
+            "rbac.authorization.kubernetes.io/autoupdate": "<REDACTED>"
+          },
+          "resourceVersion": "142",
+          "creationTimestamp": "2026-12-06T00:27:21Z"
+        },
+        "subjects": [
+          {
+            "kind": "Group",
+            "name": "system:authenticated",
+            "apiGroup": "rbac.authorization.k8s.io"
+          }
+        ],
+        "apiVersion": "rbac.authorization.k8s.io/v1"
+      }
+    },
+    {
+      "id": "security-lab:d5bc776e-5b64-46f5-b1a0-4c7c7e6ad876",
+      "cluster_id": "security-lab",
+      "uid": "d5bc776e-5b64-46f5-b1a0-4c7c7e6ad876",
+      "kind": "ClusterRoleBinding",
+      "name": "system:discovery",
+      "resource_version": "141",
+      "role_ref": {
+        "apiGroup": "rbac.authorization.k8s.io",
+        "kind": "ClusterRole",
+        "name": "system:discovery"
+      },
+      "subjects": [
+        {
+          "kind": "Group",
+          "apiGroup": "rbac.authorization.k8s.io",
+          "name": "system:authenticated"
+        }
+      ],
+      "last_updated_at": "2026-12-07T17:11:59.831721Z",
+      "configuration": {
+        "kind": "ClusterRoleBinding",
+        "roleRef": {
+          "kind": "ClusterRole",
+          "name": "system:discovery",
+          "apiGroup": "rbac.authorization.k8s.io"
+        },
+        "metadata": {
+          "uid": "d5bc776e-5b64-46f5-b1a0-4c7c7e6ad876",
+          "name": "system:discovery",
+          "labels": {
+            "kubernetes.io/bootstrapping": "rbac-defaults"
+          },
+          "annotations": {
+            "rbac.authorization.kubernetes.io/autoupdate": "<REDACTED>"
+          },
+          "resourceVersion": "141",
+          "creationTimestamp": "2026-12-06T00:27:21Z"
+        },
+        "subjects": [
+          {
+            "kind": "Group",
+            "name": "system:authenticated",
+            "apiGroup": "rbac.authorization.k8s.io"
+          }
+        ],
+        "apiVersion": "rbac.authorization.k8s.io/v1"
+      }
+    },
+    {
+      "id": "security-lab:2b7c6e9c-0505-437f-9d5a-b127149d458c",
+      "cluster_id": "security-lab",
+      "uid": "2b7c6e9c-0505-437f-9d5a-b127149d458c",
+      "kind": "ClusterRoleBinding",
+      "name": "system:public-info-viewer",
+      "resource_version": "143",
+      "role_ref": {
+        "apiGroup": "rbac.authorization.k8s.io",
+        "kind": "ClusterRole",
+        "name": "system:public-info-viewer"
+      },
+      "subjects": [
+        {
+          "kind": "Group",
+          "apiGroup": "rbac.authorization.k8s.io",
+          "name": "system:authenticated"
+        },
+        {
+          "kind": "Group",
+          "apiGroup": "rbac.authorization.k8s.io",
+          "name": "system:unauthenticated"
+        }
+      ],
+      "last_updated_at": "2026-12-07T17:11:59.831721Z",
+      "configuration": {
+        "kind": "ClusterRoleBinding",
+        "roleRef": {
+          "kind": "ClusterRole",
+          "name": "system:public-info-viewer",
+          "apiGroup": "rbac.authorization.k8s.io"
+        },
+        "metadata": {
+          "uid": "2b7c6e9c-0505-437f-9d5a-b127149d458c",
+          "name": "system:public-info-viewer",
+          "labels": {
+            "kubernetes.io/bootstrapping": "rbac-defaults"
+          },
+          "annotations": {
+            "rbac.authorization.kubernetes.io/autoupdate": "<REDACTED>"
+          },
+          "resourceVersion": "143",
+          "creationTimestamp": "2026-12-06T00:27:21Z"
+        },
+        "subjects": [
+          {
+            "kind": "Group",
+            "name": "system:authenticated",
+            "apiGroup": "rbac.authorization.k8s.io"
+          },
+          {
+            "kind": "Group",
+            "name": "system:unauthenticated",
+            "apiGroup": "rbac.authorization.k8s.io"
+          }
+        ],
+        "apiVersion": "rbac.authorization.k8s.io/v1"
+      }
+    },
+    {
+      "id": "security-lab:43a61248-ec11-4a41-b141-77d968ec28bc",
+      "cluster_id": "security-lab",
+      "uid": "43a61248-ec11-4a41-b141-77d968ec28bc",
+      "kind": "ClusterRoleBinding",
+      "name": "system:service-account-issuer-discovery",
+      "resource_version": "150",
+      "role_ref": {
+        "apiGroup": "rbac.authorization.k8s.io",
+        "kind": "ClusterRole",
+        "name": "system:service-account-issuer-discovery"
+      },
+      "subjects": [
+        {
+          "kind": "Group",
+          "apiGroup": "rbac.authorization.k8s.io",
+          "name": "system:serviceaccounts"
+        }
+      ],
+      "last_updated_at": "2026-12-07T17:11:59.831721Z",
+      "configuration": {
+        "kind": "ClusterRoleBinding",
+        "roleRef": {
+          "kind": "ClusterRole",
+          "name": "system:service-account-issuer-discovery",
+          "apiGroup": "rbac.authorization.k8s.io"
+        },
+        "metadata": {
+          "uid": "43a61248-ec11-4a41-b141-77d968ec28bc",
+          "name": "system:service-account-issuer-discovery",
+          "labels": {
+            "kubernetes.io/bootstrapping": "rbac-defaults"
+          },
+          "annotations": {
+            "rbac.authorization.kubernetes.io/autoupdate": "<REDACTED>"
+          },
+          "resourceVersion": "150",
+          "creationTimestamp": "2026-12-06T00:27:21Z"
+        },
+        "subjects": [
+          {
+            "kind": "Group",
+            "name": "system:serviceaccounts",
+            "apiGroup": "rbac.authorization.k8s.io"
+          }
+        ],
+        "apiVersion": "rbac.authorization.k8s.io/v1"
+      }
+    },
+    {
+      "id": "security-lab:352d3e35-79d1-4c35-8761-6a3893cb2909",
+      "cluster_id": "security-lab",
+      "uid": "352d3e35-79d1-4c35-8761-6a3893cb2909",
+      "kind": "RoleBinding",
+      "namespace": "argus-rbac-test",
+      "name": "inventory-reader-binding",
+      "resource_version": "226100",
+      "role_ref": {
+        "apiGroup": "rbac.authorization.k8s.io",
+        "kind": "Role",
+        "name": "inventory-reader-role"
+      },
+      "subjects": [
+        {
+          "kind": "ServiceAccount",
+          "name": "inventory-reader",
+          "namespace": "argus-rbac-test"
+        }
+      ],
+      "last_updated_at": "2026-12-07T17:11:59.831721Z",
+      "configuration": {
+        "kind": "RoleBinding",
+        "roleRef": {
+          "kind": "Role",
+          "name": "inventory-reader-role",
+          "apiGroup": "rbac.authorization.k8s.io"
+        },
+        "metadata": {
+          "uid": "352d3e35-79d1-4c35-8761-6a3893cb2909",
+          "name": "inventory-reader-binding",
+          "labels": {
+            "app.kubernetes.io/part-of": "argus-rbac-test"
+          },
+          "namespace": "argus-rbac-test",
+          "resourceVersion": "226100",
+          "creationTimestamp": "2026-12-07T17:05:07Z"
+        },
+        "subjects": [
+          {
+            "kind": "ServiceAccount",
+            "name": "inventory-reader",
+            "namespace": "argus-rbac-test"
+          }
+        ],
+        "apiVersion": "rbac.authorization.k8s.io/v1"
+      }
+    }
+  ],
+  "roles": [
+    {
+      "id": "security-lab:6bf54be0-a003-498a-a524-f2ba158fe846",
+      "cluster_id": "security-lab",
+      "uid": "6bf54be0-a003-498a-a524-f2ba158fe846",
+      "kind": "ClusterRole",
+      "name": "system:basic-user",
+      "resource_version": "74",
+      "labels": {
+        "kubernetes.io/bootstrapping": "rbac-defaults"
+      },
+      "rules": [
+        {
+          "apiGroups": [
+            "authorization.k8s.io"
+          ],
+          "resources": [
+            "selfsubjectaccessreviews",
+            "selfsubjectrulesreviews"
+          ],
+          "verbs": [
+            "create"
+          ]
+        },
+        {
+          "apiGroups": [
+            "authentication.k8s.io"
+          ],
+          "resources": [
+            "selfsubjectreviews"
+          ],
+          "verbs": [
+            "create"
+          ]
+        }
+      ],
+      "is_aggregated": false,
+      "is_system_managed": true,
+      "last_updated_at": "2026-12-07T17:11:59.831721Z",
+      "configuration": {
+        "kind": "ClusterRole",
+        "rules": [
+          {
+            "verbs": [
+              "create"
+            ],
+            "apiGroups": [
+              "authorization.k8s.io"
+            ],
+            "resources": [
+              "selfsubjectaccessreviews",
+              "selfsubjectrulesreviews"
+            ]
+          },
+          {
+            "verbs": [
+              "create"
+            ],
+            "apiGroups": [
+              "authentication.k8s.io"
+            ],
+            "resources": [
+              "selfsubjectreviews"
+            ]
+          }
+        ],
+        "metadata": {
+          "uid": "6bf54be0-a003-498a-a524-f2ba158fe846",
+          "name": "system:basic-user",
+          "labels": {
+            "kubernetes.io/bootstrapping": "rbac-defaults"
+          },
+          "annotations": {
+            "rbac.authorization.kubernetes.io/autoupdate": "<REDACTED>"
+          },
+          "resourceVersion": "74",
+          "creationTimestamp": "2026-12-06T00:27:21Z"
+        },
+        "apiVersion": "rbac.authorization.k8s.io/v1"
+      },
+      "binding_count": 1,
+      "bound_subjects_count": 1
+    },
+    {
+      "id": "security-lab:d190c3c4-1115-4980-88ea-2e28380c48e5",
+      "cluster_id": "security-lab",
+      "uid": "d190c3c4-1115-4980-88ea-2e28380c48e5",
+      "kind": "ClusterRole",
+      "name": "system:discovery",
+      "resource_version": "72",
+      "labels": {
+        "kubernetes.io/bootstrapping": "rbac-defaults"
+      },
+      "rules": [
+        {
+          "verbs": [
+            "get"
+          ],
+          "nonResourceURLs": [
+            "/api",
+            "/api/*",
+            "/apis",
+            "/apis/*",
+            "/healthz",
+            "/livez",
+            "/openapi",
+            "/openapi/*",
+            "/readyz",
+            "/version",
+            "/version/"
+          ]
+        }
+      ],
+      "is_aggregated": false,
+      "is_system_managed": true,
+      "last_updated_at": "2026-12-07T17:11:59.831721Z",
+      "configuration": {
+        "kind": "ClusterRole",
+        "rules": [
+          {
+            "verbs": [
+              "get"
+            ],
+            "nonResourceURLs": [
+              "/api",
+              "/api/*",
+              "/apis",
+              "/apis/*",
+              "/healthz",
+              "/livez",
+              "/openapi",
+              "/openapi/*",
+              "/readyz",
+              "/version",
+              "/version/"
+            ]
+          }
+        ],
+        "metadata": {
+          "uid": "d190c3c4-1115-4980-88ea-2e28380c48e5",
+          "name": "system:discovery",
+          "labels": {
+            "kubernetes.io/bootstrapping": "rbac-defaults"
+          },
+          "annotations": {
+            "rbac.authorization.kubernetes.io/autoupdate": "<REDACTED>"
+          },
+          "resourceVersion": "72",
+          "creationTimestamp": "2026-12-06T00:27:21Z"
+        },
+        "apiVersion": "rbac.authorization.k8s.io/v1"
+      },
+      "binding_count": 1,
+      "bound_subjects_count": 1
+    },
+    {
+      "id": "security-lab:eaf2d94d-bca1-4f0a-889c-12acbb9056bc",
+      "cluster_id": "security-lab",
+      "uid": "eaf2d94d-bca1-4f0a-889c-12acbb9056bc",
+      "kind": "ClusterRole",
+      "name": "system:public-info-viewer",
+      "resource_version": "75",
+      "labels": {
+        "kubernetes.io/bootstrapping": "rbac-defaults"
+      },
+      "rules": [
+        {
+          "verbs": [
+            "get"
+          ],
+          "nonResourceURLs": [
+            "/healthz",
+            "/livez",
+            "/readyz",
+            "/version",
+            "/version/"
+          ]
+        }
+      ],
+      "is_aggregated": false,
+      "is_system_managed": true,
+      "last_updated_at": "2026-12-07T17:11:59.831721Z",
+      "configuration": {
+        "kind": "ClusterRole",
+        "rules": [
+          {
+            "verbs": [
+              "get"
+            ],
+            "nonResourceURLs": [
+              "/healthz",
+              "/livez",
+              "/readyz",
+              "/version",
+              "/version/"
+            ]
+          }
+        ],
+        "metadata": {
+          "uid": "eaf2d94d-bca1-4f0a-889c-12acbb9056bc",
+          "name": "system:public-info-viewer",
+          "labels": {
+            "kubernetes.io/bootstrapping": "rbac-defaults"
+          },
+          "annotations": {
+            "rbac.authorization.kubernetes.io/autoupdate": "<REDACTED>"
+          },
+          "resourceVersion": "75",
+          "creationTimestamp": "2026-12-06T00:27:21Z"
+        },
+        "apiVersion": "rbac.authorization.k8s.io/v1"
+      },
+      "binding_count": 1,
+      "bound_subjects_count": 2
+    },
+    {
+      "id": "security-lab:8b33d3f1-c0e6-46f1-8c10-63be538ae6a2",
+      "cluster_id": "security-lab",
+      "uid": "8b33d3f1-c0e6-46f1-8c10-63be538ae6a2",
+      "kind": "ClusterRole",
+      "name": "system:service-account-issuer-discovery",
+      "resource_version": "98",
+      "labels": {
+        "kubernetes.io/bootstrapping": "rbac-defaults"
+      },
+      "rules": [
+        {
+          "verbs": [
+            "get"
+          ],
+          "nonResourceURLs": [
+            "/.well-known/openid-configuration",
+            "/.well-known/openid-configuration/",
+            "/openid/v1/jwks",
+            "/openid/v1/jwks/"
+          ]
+        }
+      ],
+      "is_aggregated": false,
+      "is_system_managed": true,
+      "last_updated_at": "2026-12-07T17:11:59.831721Z",
+      "configuration": {
+        "kind": "ClusterRole",
+        "rules": [
+          {
+            "verbs": [
+              "get"
+            ],
+            "nonResourceURLs": [
+              "/.well-known/openid-configuration",
+              "/.well-known/openid-configuration/",
+              "/openid/v1/jwks",
+              "/openid/v1/jwks/"
+            ]
+          }
+        ],
+        "metadata": {
+          "uid": "8b33d3f1-c0e6-46f1-8c10-63be538ae6a2",
+          "name": "system:service-account-issuer-discovery",
+          "labels": {
+            "kubernetes.io/bootstrapping": "rbac-defaults"
+          },
+          "annotations": {
+            "rbac.authorization.kubernetes.io/autoupdate": "<REDACTED>"
+          },
+          "resourceVersion": "98",
+          "creationTimestamp": "2026-12-06T00:27:21Z"
+        },
+        "apiVersion": "rbac.authorization.k8s.io/v1"
+      },
+      "binding_count": 1,
+      "bound_subjects_count": 1
+    },
+    {
+      "id": "security-lab:b313d358-5e62-40a7-b974-e49a4630956d",
+      "cluster_id": "security-lab",
+      "uid": "b313d358-5e62-40a7-b974-e49a4630956d",
+      "kind": "Role",
+      "namespace": "argus-rbac-test",
+      "name": "inventory-reader-role",
+      "resource_version": "226099",
+      "labels": {
+        "app.kubernetes.io/part-of": "argus-rbac-test"
+      },
+      "rules": [
+        {
+          "apiGroups": [
+            ""
+          ],
+          "resources": [
+            "configmaps"
+          ],
+          "verbs": [
+            "get",
+            "list",
+            "watch"
+          ]
+        }
+      ],
+      "is_aggregated": false,
+      "is_system_managed": false,
+      "last_updated_at": "2026-12-07T17:11:59.831721Z",
+      "configuration": {
+        "kind": "Role",
+        "rules": [
+          {
+            "verbs": [
+              "get",
+              "list",
+              "watch"
+            ],
+            "apiGroups": [
+              ""
+            ],
+            "resources": [
+              "configmaps"
+            ]
+          }
+        ],
+        "metadata": {
+          "uid": "b313d358-5e62-40a7-b974-e49a4630956d",
+          "name": "inventory-reader-role",
+          "labels": {
+            "app.kubernetes.io/part-of": "argus-rbac-test"
+          },
+          "namespace": "argus-rbac-test",
+          "resourceVersion": "226099",
+          "creationTimestamp": "2026-12-07T17:05:07Z"
+        },
+        "apiVersion": "rbac.authorization.k8s.io/v1"
+      },
+      "binding_count": 1,
+      "bound_subjects_count": 1
+    }
+  ],
+  "granted_permissions": [
+    {
+      "api_group": "",
+      "resource": "",
+      "verb": "get",
+      "non_resource_url": "/openapi/*",
+      "namespace_scope": "",
+      "has_wildcard": false,
+      "sources": [
+        {
+          "binding_id": "security-lab:d5bc776e-5b64-46f5-b1a0-4c7c7e6ad876",
+          "binding_kind": "ClusterRoleBinding",
+          "binding_name": "system:discovery",
+          "role_id": "security-lab:d190c3c4-1115-4980-88ea-2e28380c48e5",
+          "role_kind": "ClusterRole",
+          "role_name": "system:discovery",
+          "scope_namespace": "",
+          "matched_via": "group:system:authenticated",
+          "shared_subjects": [
+            {
+              "kind": "Group",
+              "apiGroup": "rbac.authorization.k8s.io",
+              "name": "system:authenticated"
+            }
+          ],
+          "is_shared_role": true,
+          "is_system_role": true
+        }
+      ],
+      "source_count": 1
+    },
+    {
+      "api_group": "",
+      "resource": "",
+      "verb": "get",
+      "non_resource_url": "/readyz",
+      "namespace_scope": "",
+      "has_wildcard": false,
+      "sources": [
+        {
+          "binding_id": "security-lab:d5bc776e-5b64-46f5-b1a0-4c7c7e6ad876",
+          "binding_kind": "ClusterRoleBinding",
+          "binding_name": "system:discovery",
+          "role_id": "security-lab:d190c3c4-1115-4980-88ea-2e28380c48e5",
+          "role_kind": "ClusterRole",
+          "role_name": "system:discovery",
+          "scope_namespace": "",
+          "matched_via": "group:system:authenticated",
+          "shared_subjects": [
+            {
+              "kind": "Group",
+              "apiGroup": "rbac.authorization.k8s.io",
+              "name": "system:authenticated"
+            }
+          ],
+          "is_shared_role": true,
+          "is_system_role": true
+        },
+        {
+          "binding_id": "security-lab:2b7c6e9c-0505-437f-9d5a-b127149d458c",
+          "binding_kind": "ClusterRoleBinding",
+          "binding_name": "system:public-info-viewer",
+          "role_id": "security-lab:eaf2d94d-bca1-4f0a-889c-12acbb9056bc",
+          "role_kind": "ClusterRole",
+          "role_name": "system:public-info-viewer",
+          "scope_namespace": "",
+          "matched_via": "group:system:authenticated",
+          "shared_subjects": [
+            {
+              "kind": "Group",
+              "apiGroup": "rbac.authorization.k8s.io",
+              "name": "system:authenticated"
+            },
+            {
+              "kind": "Group",
+              "apiGroup": "rbac.authorization.k8s.io",
+              "name": "system:unauthenticated"
+            }
+          ],
+          "is_shared_role": true,
+          "is_system_role": true
+        }
+      ],
+      "source_count": 2
+    },
+    {
+      "api_group": "",
+      "resource": "",
+      "verb": "get",
+      "non_resource_url": "/apis/*",
+      "namespace_scope": "",
+      "has_wildcard": false,
+      "sources": [
+        {
+          "binding_id": "security-lab:d5bc776e-5b64-46f5-b1a0-4c7c7e6ad876",
+          "binding_kind": "ClusterRoleBinding",
+          "binding_name": "system:discovery",
+          "role_id": "security-lab:d190c3c4-1115-4980-88ea-2e28380c48e5",
+          "role_kind": "ClusterRole",
+          "role_name": "system:discovery",
+          "scope_namespace": "",
+          "matched_via": "group:system:authenticated",
+          "shared_subjects": [
+            {
+              "kind": "Group",
+              "apiGroup": "rbac.authorization.k8s.io",
+              "name": "system:authenticated"
+            }
+          ],
+          "is_shared_role": true,
+          "is_system_role": true
+        }
+      ],
+      "source_count": 1
+    },
+    {
+      "api_group": "",
+      "resource": "",
+      "verb": "get",
+      "non_resource_url": "/openapi",
+      "namespace_scope": "",
+      "has_wildcard": false,
+      "sources": [
+        {
+          "binding_id": "security-lab:d5bc776e-5b64-46f5-b1a0-4c7c7e6ad876",
+          "binding_kind": "ClusterRoleBinding",
+          "binding_name": "system:discovery",
+          "role_id": "security-lab:d190c3c4-1115-4980-88ea-2e28380c48e5",
+          "role_kind": "ClusterRole",
+          "role_name": "system:discovery",
+          "scope_namespace": "",
+          "matched_via": "group:system:authenticated",
+          "shared_subjects": [
+            {
+              "kind": "Group",
+              "apiGroup": "rbac.authorization.k8s.io",
+              "name": "system:authenticated"
+            }
+          ],
+          "is_shared_role": true,
+          "is_system_role": true
+        }
+      ],
+      "source_count": 1
+    },
+    {
+      "api_group": "",
+      "resource": "",
+      "verb": "get",
+      "non_resource_url": "/openid/v1/jwks/",
+      "namespace_scope": "",
+      "has_wildcard": false,
+      "sources": [
+        {
+          "binding_id": "security-lab:43a61248-ec11-4a41-b141-77d968ec28bc",
+          "binding_kind": "ClusterRoleBinding",
+          "binding_name": "system:service-account-issuer-discovery",
+          "role_id": "security-lab:8b33d3f1-c0e6-46f1-8c10-63be538ae6a2",
+          "role_kind": "ClusterRole",
+          "role_name": "system:service-account-issuer-discovery",
+          "scope_namespace": "",
+          "matched_via": "group:system:serviceaccounts",
+          "shared_subjects": [
+            {
+              "kind": "Group",
+              "apiGroup": "rbac.authorization.k8s.io",
+              "name": "system:serviceaccounts"
+            }
+          ],
+          "is_shared_role": true,
+          "is_system_role": true
+        }
+      ],
+      "source_count": 1
+    },
+    {
+      "api_group": "",
+      "resource": "",
+      "verb": "get",
+      "non_resource_url": "/.well-known/openid-configuration/",
+      "namespace_scope": "",
+      "has_wildcard": false,
+      "sources": [
+        {
+          "binding_id": "security-lab:43a61248-ec11-4a41-b141-77d968ec28bc",
+          "binding_kind": "ClusterRoleBinding",
+          "binding_name": "system:service-account-issuer-discovery",
+          "role_id": "security-lab:8b33d3f1-c0e6-46f1-8c10-63be538ae6a2",
+          "role_kind": "ClusterRole",
+          "role_name": "system:service-account-issuer-discovery",
+          "scope_namespace": "",
+          "matched_via": "group:system:serviceaccounts",
+          "shared_subjects": [
+            {
+              "kind": "Group",
+              "apiGroup": "rbac.authorization.k8s.io",
+              "name": "system:serviceaccounts"
+            }
+          ],
+          "is_shared_role": true,
+          "is_system_role": true
+        }
+      ],
+      "source_count": 1
+    },
+    {
+      "api_group": "",
+      "resource": "",
+      "verb": "get",
+      "non_resource_url": "/api/*",
+      "namespace_scope": "",
+      "has_wildcard": false,
+      "sources": [
+        {
+          "binding_id": "security-lab:d5bc776e-5b64-46f5-b1a0-4c7c7e6ad876",
+          "binding_kind": "ClusterRoleBinding",
+          "binding_name": "system:discovery",
+          "role_id": "security-lab:d190c3c4-1115-4980-88ea-2e28380c48e5",
+          "role_kind": "ClusterRole",
+          "role_name": "system:discovery",
+          "scope_namespace": "",
+          "matched_via": "group:system:authenticated",
+          "shared_subjects": [
+            {
+              "kind": "Group",
+              "apiGroup": "rbac.authorization.k8s.io",
+              "name": "system:authenticated"
+            }
+          ],
+          "is_shared_role": true,
+          "is_system_role": true
+        }
+      ],
+      "source_count": 1
+    },
+    {
+      "api_group": "",
+      "resource": "",
+      "verb": "get",
+      "non_resource_url": "/apis",
+      "namespace_scope": "",
+      "has_wildcard": false,
+      "sources": [
+        {
+          "binding_id": "security-lab:d5bc776e-5b64-46f5-b1a0-4c7c7e6ad876",
+          "binding_kind": "ClusterRoleBinding",
+          "binding_name": "system:discovery",
+          "role_id": "security-lab:d190c3c4-1115-4980-88ea-2e28380c48e5",
+          "role_kind": "ClusterRole",
+          "role_name": "system:discovery",
+          "scope_namespace": "",
+          "matched_via": "group:system:authenticated",
+          "shared_subjects": [
+            {
+              "kind": "Group",
+              "apiGroup": "rbac.authorization.k8s.io",
+              "name": "system:authenticated"
+            }
+          ],
+          "is_shared_role": true,
+          "is_system_role": true
+        }
+      ],
+      "source_count": 1
+    },
+    {
+      "api_group": "",
+      "resource": "",
+      "verb": "get",
+      "non_resource_url": "/api",
+      "namespace_scope": "",
+      "has_wildcard": false,
+      "sources": [
+        {
+          "binding_id": "security-lab:d5bc776e-5b64-46f5-b1a0-4c7c7e6ad876",
+          "binding_kind": "ClusterRoleBinding",
+          "binding_name": "system:discovery",
+          "role_id": "security-lab:d190c3c4-1115-4980-88ea-2e28380c48e5",
+          "role_kind": "ClusterRole",
+          "role_name": "system:discovery",
+          "scope_namespace": "",
+          "matched_via": "group:system:authenticated",
+          "shared_subjects": [
+            {
+              "kind": "Group",
+              "apiGroup": "rbac.authorization.k8s.io",
+              "name": "system:authenticated"
+            }
+          ],
+          "is_shared_role": true,
+          "is_system_role": true
+        }
+      ],
+      "source_count": 1
+    },
+    {
+      "api_group": "",
+      "resource": "",
+      "verb": "get",
+      "non_resource_url": "/healthz",
+      "namespace_scope": "",
+      "has_wildcard": false,
+      "sources": [
+        {
+          "binding_id": "security-lab:d5bc776e-5b64-46f5-b1a0-4c7c7e6ad876",
+          "binding_kind": "ClusterRoleBinding",
+          "binding_name": "system:discovery",
+          "role_id": "security-lab:d190c3c4-1115-4980-88ea-2e28380c48e5",
+          "role_kind": "ClusterRole",
+          "role_name": "system:discovery",
+          "scope_namespace": "",
+          "matched_via": "group:system:authenticated",
+          "shared_subjects": [
+            {
+              "kind": "Group",
+              "apiGroup": "rbac.authorization.k8s.io",
+              "name": "system:authenticated"
+            }
+          ],
+          "is_shared_role": true,
+          "is_system_role": true
+        },
+        {
+          "binding_id": "security-lab:2b7c6e9c-0505-437f-9d5a-b127149d458c",
+          "binding_kind": "ClusterRoleBinding",
+          "binding_name": "system:public-info-viewer",
+          "role_id": "security-lab:eaf2d94d-bca1-4f0a-889c-12acbb9056bc",
+          "role_kind": "ClusterRole",
+          "role_name": "system:public-info-viewer",
+          "scope_namespace": "",
+          "matched_via": "group:system:authenticated",
+          "shared_subjects": [
+            {
+              "kind": "Group",
+              "apiGroup": "rbac.authorization.k8s.io",
+              "name": "system:authenticated"
+            },
+            {
+              "kind": "Group",
+              "apiGroup": "rbac.authorization.k8s.io",
+              "name": "system:unauthenticated"
+            }
+          ],
+          "is_shared_role": true,
+          "is_system_role": true
+        }
+      ],
+      "source_count": 2
+    },
+    {
+      "api_group": "",
+      "resource": "",
+      "verb": "get",
+      "non_resource_url": "/.well-known/openid-configuration",
+      "namespace_scope": "",
+      "has_wildcard": false,
+      "sources": [
+        {
+          "binding_id": "security-lab:43a61248-ec11-4a41-b141-77d968ec28bc",
+          "binding_kind": "ClusterRoleBinding",
+          "binding_name": "system:service-account-issuer-discovery",
+          "role_id": "security-lab:8b33d3f1-c0e6-46f1-8c10-63be538ae6a2",
+          "role_kind": "ClusterRole",
+          "role_name": "system:service-account-issuer-discovery",
+          "scope_namespace": "",
+          "matched_via": "group:system:serviceaccounts",
+          "shared_subjects": [
+            {
+              "kind": "Group",
+              "apiGroup": "rbac.authorization.k8s.io",
+              "name": "system:serviceaccounts"
+            }
+          ],
+          "is_shared_role": true,
+          "is_system_role": true
+        }
+      ],
+      "source_count": 1
+    },
+    {
+      "api_group": "",
+      "resource": "",
+      "verb": "get",
+      "non_resource_url": "/version",
+      "namespace_scope": "",
+      "has_wildcard": false,
+      "sources": [
+        {
+          "binding_id": "security-lab:d5bc776e-5b64-46f5-b1a0-4c7c7e6ad876",
+          "binding_kind": "ClusterRoleBinding",
+          "binding_name": "system:discovery",
+          "role_id": "security-lab:d190c3c4-1115-4980-88ea-2e28380c48e5",
+          "role_kind": "ClusterRole",
+          "role_name": "system:discovery",
+          "scope_namespace": "",
+          "matched_via": "group:system:authenticated",
+          "shared_subjects": [
+            {
+              "kind": "Group",
+              "apiGroup": "rbac.authorization.k8s.io",
+              "name": "system:authenticated"
+            }
+          ],
+          "is_shared_role": true,
+          "is_system_role": true
+        },
+        {
+          "binding_id": "security-lab:2b7c6e9c-0505-437f-9d5a-b127149d458c",
+          "binding_kind": "ClusterRoleBinding",
+          "binding_name": "system:public-info-viewer",
+          "role_id": "security-lab:eaf2d94d-bca1-4f0a-889c-12acbb9056bc",
+          "role_kind": "ClusterRole",
+          "role_name": "system:public-info-viewer",
+          "scope_namespace": "",
+          "matched_via": "group:system:authenticated",
+          "shared_subjects": [
+            {
+              "kind": "Group",
+              "apiGroup": "rbac.authorization.k8s.io",
+              "name": "system:authenticated"
+            },
+            {
+              "kind": "Group",
+              "apiGroup": "rbac.authorization.k8s.io",
+              "name": "system:unauthenticated"
+            }
+          ],
+          "is_shared_role": true,
+          "is_system_role": true
+        }
+      ],
+      "source_count": 2
+    },
+    {
+      "api_group": "",
+      "resource": "",
+      "verb": "get",
+      "non_resource_url": "/version/",
+      "namespace_scope": "",
+      "has_wildcard": false,
+      "sources": [
+        {
+          "binding_id": "security-lab:d5bc776e-5b64-46f5-b1a0-4c7c7e6ad876",
+          "binding_kind": "ClusterRoleBinding",
+          "binding_name": "system:discovery",
+          "role_id": "security-lab:d190c3c4-1115-4980-88ea-2e28380c48e5",
+          "role_kind": "ClusterRole",
+          "role_name": "system:discovery",
+          "scope_namespace": "",
+          "matched_via": "group:system:authenticated",
+          "shared_subjects": [
+            {
+              "kind": "Group",
+              "apiGroup": "rbac.authorization.k8s.io",
+              "name": "system:authenticated"
+            }
+          ],
+          "is_shared_role": true,
+          "is_system_role": true
+        },
+        {
+          "binding_id": "security-lab:2b7c6e9c-0505-437f-9d5a-b127149d458c",
+          "binding_kind": "ClusterRoleBinding",
+          "binding_name": "system:public-info-viewer",
+          "role_id": "security-lab:eaf2d94d-bca1-4f0a-889c-12acbb9056bc",
+          "role_kind": "ClusterRole",
+          "role_name": "system:public-info-viewer",
+          "scope_namespace": "",
+          "matched_via": "group:system:authenticated",
+          "shared_subjects": [
+            {
+              "kind": "Group",
+              "apiGroup": "rbac.authorization.k8s.io",
+              "name": "system:authenticated"
+            },
+            {
+              "kind": "Group",
+              "apiGroup": "rbac.authorization.k8s.io",
+              "name": "system:unauthenticated"
+            }
+          ],
+          "is_shared_role": true,
+          "is_system_role": true
+        }
+      ],
+      "source_count": 2
+    },
+    {
+      "api_group": "",
+      "resource": "",
+      "verb": "get",
+      "non_resource_url": "/openid/v1/jwks",
+      "namespace_scope": "",
+      "has_wildcard": false,
+      "sources": [
+        {
+          "binding_id": "security-lab:43a61248-ec11-4a41-b141-77d968ec28bc",
+          "binding_kind": "ClusterRoleBinding",
+          "binding_name": "system:service-account-issuer-discovery",
+          "role_id": "security-lab:8b33d3f1-c0e6-46f1-8c10-63be538ae6a2",
+          "role_kind": "ClusterRole",
+          "role_name": "system:service-account-issuer-discovery",
+          "scope_namespace": "",
+          "matched_via": "group:system:serviceaccounts",
+          "shared_subjects": [
+            {
+              "kind": "Group",
+              "apiGroup": "rbac.authorization.k8s.io",
+              "name": "system:serviceaccounts"
+            }
+          ],
+          "is_shared_role": true,
+          "is_system_role": true
+        }
+      ],
+      "source_count": 1
+    },
+    {
+      "api_group": "",
+      "resource": "",
+      "verb": "get",
+      "non_resource_url": "/livez",
+      "namespace_scope": "",
+      "has_wildcard": false,
+      "sources": [
+        {
+          "binding_id": "security-lab:d5bc776e-5b64-46f5-b1a0-4c7c7e6ad876",
+          "binding_kind": "ClusterRoleBinding",
+          "binding_name": "system:discovery",
+          "role_id": "security-lab:d190c3c4-1115-4980-88ea-2e28380c48e5",
+          "role_kind": "ClusterRole",
+          "role_name": "system:discovery",
+          "scope_namespace": "",
+          "matched_via": "group:system:authenticated",
+          "shared_subjects": [
+            {
+              "kind": "Group",
+              "apiGroup": "rbac.authorization.k8s.io",
+              "name": "system:authenticated"
+            }
+          ],
+          "is_shared_role": true,
+          "is_system_role": true
+        },
+        {
+          "binding_id": "security-lab:2b7c6e9c-0505-437f-9d5a-b127149d458c",
+          "binding_kind": "ClusterRoleBinding",
+          "binding_name": "system:public-info-viewer",
+          "role_id": "security-lab:eaf2d94d-bca1-4f0a-889c-12acbb9056bc",
+          "role_kind": "ClusterRole",
+          "role_name": "system:public-info-viewer",
+          "scope_namespace": "",
+          "matched_via": "group:system:authenticated",
+          "shared_subjects": [
+            {
+              "kind": "Group",
+              "apiGroup": "rbac.authorization.k8s.io",
+              "name": "system:authenticated"
+            },
+            {
+              "kind": "Group",
+              "apiGroup": "rbac.authorization.k8s.io",
+              "name": "system:unauthenticated"
+            }
+          ],
+          "is_shared_role": true,
+          "is_system_role": true
+        }
+      ],
+      "source_count": 2
+    },
+    {
+      "api_group": "authentication.k8s.io",
+      "resource": "selfsubjectreviews",
+      "verb": "create",
+      "namespace_scope": "",
+      "has_wildcard": false,
+      "sources": [
+        {
+          "binding_id": "security-lab:d43ca2d6-cc02-4b7a-833a-08c43c728051",
+          "binding_kind": "ClusterRoleBinding",
+          "binding_name": "system:basic-user",
+          "role_id": "security-lab:6bf54be0-a003-498a-a524-f2ba158fe846",
+          "role_kind": "ClusterRole",
+          "role_name": "system:basic-user",
+          "scope_namespace": "",
+          "matched_via": "group:system:authenticated",
+          "shared_subjects": [
+            {
+              "kind": "Group",
+              "apiGroup": "rbac.authorization.k8s.io",
+              "name": "system:authenticated"
+            }
+          ],
+          "is_shared_role": true,
+          "is_system_role": true
+        }
+      ],
+      "source_count": 1
+    },
+    {
+      "api_group": "authorization.k8s.io",
+      "resource": "selfsubjectaccessreviews",
+      "verb": "create",
+      "namespace_scope": "",
+      "has_wildcard": false,
+      "sources": [
+        {
+          "binding_id": "security-lab:d43ca2d6-cc02-4b7a-833a-08c43c728051",
+          "binding_kind": "ClusterRoleBinding",
+          "binding_name": "system:basic-user",
+          "role_id": "security-lab:6bf54be0-a003-498a-a524-f2ba158fe846",
+          "role_kind": "ClusterRole",
+          "role_name": "system:basic-user",
+          "scope_namespace": "",
+          "matched_via": "group:system:authenticated",
+          "shared_subjects": [
+            {
+              "kind": "Group",
+              "apiGroup": "rbac.authorization.k8s.io",
+              "name": "system:authenticated"
+            }
+          ],
+          "is_shared_role": true,
+          "is_system_role": true
+        }
+      ],
+      "source_count": 1
+    },
+    {
+      "api_group": "authorization.k8s.io",
+      "resource": "selfsubjectrulesreviews",
+      "verb": "create",
+      "namespace_scope": "",
+      "has_wildcard": false,
+      "sources": [
+        {
+          "binding_id": "security-lab:d43ca2d6-cc02-4b7a-833a-08c43c728051",
+          "binding_kind": "ClusterRoleBinding",
+          "binding_name": "system:basic-user",
+          "role_id": "security-lab:6bf54be0-a003-498a-a524-f2ba158fe846",
+          "role_kind": "ClusterRole",
+          "role_name": "system:basic-user",
+          "scope_namespace": "",
+          "matched_via": "group:system:authenticated",
+          "shared_subjects": [
+            {
+              "kind": "Group",
+              "apiGroup": "rbac.authorization.k8s.io",
+              "name": "system:authenticated"
+            }
+          ],
+          "is_shared_role": true,
+          "is_system_role": true
+        }
+      ],
+      "source_count": 1
+    },
+    {
+      "api_group": "",
+      "resource": "configmaps",
+      "verb": "get",
+      "namespace_scope": "argus-rbac-test",
+      "has_wildcard": false,
+      "sources": [
+        {
+          "binding_id": "security-lab:352d3e35-79d1-4c35-8761-6a3893cb2909",
+          "binding_kind": "RoleBinding",
+          "binding_namespace": "argus-rbac-test",
+          "binding_name": "inventory-reader-binding",
+          "role_id": "security-lab:b313d358-5e62-40a7-b974-e49a4630956d",
+          "role_kind": "Role",
+          "role_namespace": "argus-rbac-test",
+          "role_name": "inventory-reader-role",
+          "scope_namespace": "argus-rbac-test",
+          "matched_via": "service_account",
+          "is_shared_role": false,
+          "is_system_role": false
+        }
+      ],
+      "source_count": 1
+    },
+    {
+      "api_group": "",
+      "resource": "configmaps",
+      "verb": "list",
+      "namespace_scope": "argus-rbac-test",
+      "has_wildcard": false,
+      "sources": [
+        {
+          "binding_id": "security-lab:352d3e35-79d1-4c35-8761-6a3893cb2909",
+          "binding_kind": "RoleBinding",
+          "binding_namespace": "argus-rbac-test",
+          "binding_name": "inventory-reader-binding",
+          "role_id": "security-lab:b313d358-5e62-40a7-b974-e49a4630956d",
+          "role_kind": "Role",
+          "role_namespace": "argus-rbac-test",
+          "role_name": "inventory-reader-role",
+          "scope_namespace": "argus-rbac-test",
+          "matched_via": "service_account",
+          "is_shared_role": false,
+          "is_system_role": false
+        }
+      ],
+      "source_count": 1
+    },
+    {
+      "api_group": "",
+      "resource": "configmaps",
+      "verb": "watch",
+      "namespace_scope": "argus-rbac-test",
+      "has_wildcard": false,
+      "sources": [
+        {
+          "binding_id": "security-lab:352d3e35-79d1-4c35-8761-6a3893cb2909",
+          "binding_kind": "RoleBinding",
+          "binding_namespace": "argus-rbac-test",
+          "binding_name": "inventory-reader-binding",
+          "role_id": "security-lab:b313d358-5e62-40a7-b974-e49a4630956d",
+          "role_kind": "Role",
+          "role_namespace": "argus-rbac-test",
+          "role_name": "inventory-reader-role",
+          "scope_namespace": "argus-rbac-test",
+          "matched_via": "service_account",
+          "is_shared_role": false,
+          "is_system_role": false
+        }
+      ],
+      "source_count": 1
+    }
+  ],
+  "shared_role_warnings": [
+    "ClusterRole \"system:basic-user\" is shared with 1 other subject(s); modifying it directly may impact other identities.",
+    "ClusterRole \"system:discovery\" is shared with 1 other subject(s); modifying it directly may impact other identities.",
+    "ClusterRole \"system:public-info-viewer\" is shared with 2 other subject(s); modifying it directly may impact other identities.",
+    "ClusterRole \"system:service-account-issuer-discovery\" is shared with 1 other subject(s); modifying it directly may impact other identities."
+  ],
+  "semantics_notice": "Deterministic RBAC inventory from collected Kubernetes Roles, ClusterRoles, RoleBindings, and ClusterRoleBindings. RBAC permissions are additive across all bindings; removing a rule from one Role does not revoke a permission granted by another binding. Authoritative SubjectAccessReview verification is deferred to Phase 7C."
+}

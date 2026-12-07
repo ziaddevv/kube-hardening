@@ -806,6 +806,223 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /api/v1/serviceaccounts:
+    get:
+      tags: [RBAC]
+      summary: List discovered Kubernetes ServiceAccounts with workload associations, bindings, and audit activity counts
+      parameters:
+        - $ref: '#/components/parameters/ClusterIDQuery'
+        - name: namespace
+          in: query
+          schema: { type: string }
+        - name: search
+          in: query
+          schema: { type: string }
+        - $ref: '#/components/parameters/LimitQuery'
+        - $ref: '#/components/parameters/OffsetQuery'
+      responses:
+        '200':
+          description: ServiceAccount inventory list
+
+  /api/v1/serviceaccounts/{id}:
+    get:
+      tags: [RBAC]
+      summary: Inspect a single ServiceAccount, its sanitized configuration, 3-way permission comparison, and findings
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, example: 'security-lab:argus-rbac-test:inventory-reader' }
+      responses:
+        '200':
+          description: ServiceAccount detail
+
+  /api/v1/serviceaccounts/{id}/workloads:
+    get:
+      tags: [RBAC]
+      summary: List workloads using a ServiceAccount and whether shared-workload ambiguity exists
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Associated workloads and ambiguity indicator
+
+  /api/v1/serviceaccounts/{id}/permissions:
+    get:
+      tags: [RBAC]
+      summary: Resolve deterministic RBAC Permission Inventory for a ServiceAccount with full binding/role provenance
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Deterministic granted permission inventory
+
+  /api/v1/serviceaccounts/{id}/bindings:
+    get:
+      tags: [RBAC]
+      summary: List RoleBindings, ClusterRoleBindings, Roles, and ClusterRoles bound to a ServiceAccount
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Bound RBAC roles and bindings
+
+  /api/v1/serviceaccounts/{id}/aal:
+    get:
+      tags: [RBAC]
+      summary: Retrieve the KubeGuard-inspired Aggregated Audit Log (AAL) and raw-vs-aggregated compression metrics
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Aggregated Audit Log with allowed/denied operations and reduction statistics
+
+  /api/v1/serviceaccounts/{id}/security-context:
+    get:
+      tags: [RBAC]
+      summary: Retrieve the complete RBACSecurityContext for a ServiceAccount
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Complete RBACSecurityContext
+
+  /api/v1/rbac/roles:
+    get:
+      tags: [RBAC]
+      summary: List Role and ClusterRole resources (excluding system:* by default)
+      parameters:
+        - $ref: '#/components/parameters/ClusterIDQuery'
+        - name: namespace
+          in: query
+          schema: { type: string }
+        - name: kind
+          in: query
+          schema: { type: string, enum: [Role, ClusterRole] }
+        - name: search
+          in: query
+          schema: { type: string }
+        - name: include_system
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        '200':
+          description: RBAC roles list
+
+  /api/v1/rbac/roles/{id}:
+    get:
+      tags: [RBAC]
+      summary: Inspect a Role or ClusterRole in JSON or YAML with matching bindings
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: '#/components/parameters/FormatQuery'
+      responses:
+        '200':
+          description: Role detail in JSON or YAML
+
+  /api/v1/rbac/bindings:
+    get:
+      tags: [RBAC]
+      summary: List RoleBinding and ClusterRoleBinding resources
+      parameters:
+        - $ref: '#/components/parameters/ClusterIDQuery'
+        - name: namespace
+          in: query
+          schema: { type: string }
+        - name: kind
+          in: query
+          schema: { type: string, enum: [RoleBinding, ClusterRoleBinding] }
+        - name: include_system
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        '200':
+          description: RBAC bindings list
+
+  /api/v1/rbac/findings:
+    get:
+      tags: [RBAC]
+      summary: List deterministic preliminary RBAC security findings requiring contextual review
+      parameters:
+        - $ref: '#/components/parameters/ClusterIDQuery'
+        - name: namespace
+          in: query
+          schema: { type: string }
+        - name: severity
+          in: query
+          schema: { type: string, enum: [high, medium, low, info] }
+      responses:
+        '200':
+          description: Preliminary RBAC findings list
+
+  /api/v1/audit/events:
+    get:
+      tags: [Audit]
+      summary: Query paginated normalized Kubernetes API audit events
+      parameters:
+        - $ref: '#/components/parameters/ClusterIDQuery'
+        - name: namespace
+          in: query
+          schema: { type: string }
+        - name: service_account
+          in: query
+          schema: { type: string }
+        - name: resource
+          in: query
+          schema: { type: string }
+        - name: verb
+          in: query
+          schema: { type: string }
+        - name: decision
+          in: query
+          schema: { type: string, enum: [allowed, denied, auth_failed, unknown] }
+        - $ref: '#/components/parameters/LimitQuery'
+        - $ref: '#/components/parameters/OffsetQuery'
+      responses:
+        '200':
+          description: Paginated normalized audit events
+
+  /api/v1/audit/events/{id}:
+    get:
+      tags: [Audit]
+      summary: Inspect a single normalized audit event and its sanitized raw Metadata event if retained
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Single audit event detail
+
+  /api/v1/workloads/{workloadId}/rbac:
+    get:
+      tags: [RBAC]
+      summary: Retrieve the RBACSecurityContext for the ServiceAccount associated with a workload
+      parameters:
+        - $ref: '#/components/parameters/WorkloadIDPath'
+      responses:
+        '200':
+          description: Workload-linked RBACSecurityContext
+
 components:
   parameters:
     ClusterIDQuery:

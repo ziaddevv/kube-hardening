@@ -1,0 +1,58 @@
+{
+  "schema_version": "v1",
+  "cluster_id": "security-lab",
+  "service_account_id": "security-lab:argus-rbac-test:pod-observer",
+  "principal_name": "system:serviceaccount:argus-rbac-test:pod-observer",
+  "namespace": "argus-rbac-test",
+  "service_account_name": "pod-observer",
+  "window_start": "2026-12-07T16:12:45.891902702Z",
+  "window_end": "2026-12-07T17:12:45.891902702Z",
+  "attribution_ambiguous": false,
+  "associated_workload_count": 1,
+  "authorized_operations": [
+    {
+      "api_group": "",
+      "resource": "pods",
+      "resource_name": "config-writer-778846cd67-65g2p",
+      "verb": "get",
+      "target_namespace": "argus-rbac-test",
+      "authorized_count": 31,
+      "denied_count": 0,
+      "first_seen_at": "2026-12-07T17:05:09.883964Z",
+      "last_seen_at": "2026-12-07T17:12:39.693782Z"
+    },
+    {
+      "api_group": "",
+      "resource": "pods",
+      "verb": "list",
+      "target_namespace": "argus-rbac-test",
+      "authorized_count": 31,
+      "denied_count": 0,
+      "first_seen_at": "2026-12-07T17:05:09.783392Z",
+      "last_seen_at": "2026-12-07T17:12:39.691948Z"
+    },
+    {
+      "api_group": "",
+      "resource": "pods",
+      "verb": "watch",
+      "target_namespace": "argus-rbac-test",
+      "authorized_count": 7,
+      "denied_count": 0,
+      "first_seen_at": "2026-12-07T17:05:09.782814Z",
+      "last_seen_at": "2026-12-07T17:11:39.811667Z"
+    }
+  ],
+  "denied_operations": [],
+  "reduction_stats": {
+    "raw_audit_records": 77,
+    "distinct_api_requests": 69,
+    "aggregated_tuples": 3,
+    "raw_json_bytes": 83886,
+    "aggregated_json_bytes": 735,
+    "byte_reduction_pct": 99.12,
+    "estimated_raw_tokens": 20972,
+    "estimated_aggregated_tokens": 184,
+    "token_estimate_note": "Token counts are approximate (~4 bytes/token heuristic); byte sizes are exact UTF-8 JSON measurements."
+  },
+  "caveat": "Aggregated Audit Logs summarize observed Kubernetes API operations over the selected window. Observed usage does not guarantee completeness, and denied requests do not imply missing legitimate permissions."
+}

@@ -1,0 +1,106 @@
+{
+  "schema_version": "v1",
+  "cluster_id": "security-lab",
+  "namespace": "argus-rbac-test",
+  "description": "Independently documented ground-truth RBAC permission matrices for controlled argus-rbac-test workloads (Phase 7B / Phase 8 evaluation).",
+  "service_accounts": [
+    {
+      "service_account_id": "security-lab:argus-rbac-test:inventory-reader",
+      "scenarios": ["A", "D", "G"],
+      "workloads": ["Deployment/inventory-reader"],
+      "required_permissions": [
+        {"api_group": "", "resource": "configmaps", "subresource": "", "verb": "get"},
+        {"api_group": "", "resource": "configmaps", "subresource": "", "verb": "list"},
+        {"api_group": "", "resource": "configmaps", "subresource": "", "verb": "watch"}
+      ],
+      "rare_conditional_permissions": [],
+      "forbidden_denied_probes": [
+        {"api_group": "", "resource": "configmaps", "subresource": "", "verb": "delete"}
+      ],
+      "excessive_granted_permissions": []
+    },
+    {
+      "service_account_id": "security-lab:argus-rbac-test:pod-observer",
+      "scenarios": ["B", "E"],
+      "workloads": ["Deployment/pod-observer"],
+      "required_permissions": [
+        {"api_group": "", "resource": "pods", "subresource": "", "verb": "get"},
+        {"api_group": "", "resource": "pods", "subresource": "", "verb": "list"},
+        {"api_group": "", "resource": "pods", "subresource": "", "verb": "watch"}
+      ],
+      "rare_conditional_permissions": [],
+      "forbidden_denied_probes": [],
+      "excessive_granted_permissions": [
+        {"api_group": "", "resource": "pods", "subresource": "", "verb": "create"},
+        {"api_group": "", "resource": "pods", "subresource": "", "verb": "update"},
+        {"api_group": "", "resource": "pods", "subresource": "", "verb": "patch"},
+        {"api_group": "", "resource": "pods", "subresource": "", "verb": "delete"},
+        {"api_group": "", "resource": "configmaps", "subresource": "", "verb": "get"},
+        {"api_group": "", "resource": "configmaps", "subresource": "", "verb": "list"},
+        {"api_group": "", "resource": "configmaps", "subresource": "", "verb": "watch"},
+        {"api_group": "", "resource": "configmaps", "subresource": "", "verb": "create"},
+        {"api_group": "", "resource": "configmaps", "subresource": "", "verb": "update"},
+        {"api_group": "", "resource": "configmaps", "subresource": "", "verb": "patch"},
+        {"api_group": "", "resource": "configmaps", "subresource": "", "verb": "delete"},
+        {"api_group": "", "resource": "services", "subresource": "", "verb": "get"},
+        {"api_group": "", "resource": "services", "subresource": "", "verb": "list"},
+        {"api_group": "", "resource": "services", "subresource": "", "verb": "watch"},
+        {"api_group": "", "resource": "services", "subresource": "", "verb": "create"},
+        {"api_group": "", "resource": "services", "subresource": "", "verb": "update"},
+        {"api_group": "", "resource": "services", "subresource": "", "verb": "patch"},
+        {"api_group": "", "resource": "services", "subresource": "", "verb": "delete"},
+        {"api_group": "apps", "resource": "deployments", "subresource": "", "verb": "get"},
+        {"api_group": "apps", "resource": "deployments", "subresource": "", "verb": "list"},
+        {"api_group": "apps", "resource": "deployments", "subresource": "", "verb": "update"},
+        {"api_group": "apps", "resource": "deployments", "subresource": "", "verb": "delete"}
+      ]
+    },
+    {
+      "service_account_id": "security-lab:argus-rbac-test:config-writer",
+      "scenarios": ["F"],
+      "workloads": ["Deployment/config-writer"],
+      "required_permissions": [
+        {"api_group": "", "resource": "configmaps", "subresource": "", "verb": "get", "resource_names": ["argus-test-target"]},
+        {"api_group": "", "resource": "configmaps", "subresource": "", "verb": "patch", "resource_names": ["argus-test-target"]}
+      ],
+      "rare_conditional_permissions": [],
+      "forbidden_denied_probes": [],
+      "excessive_granted_permissions": [
+        {"api_group": "", "resource": "configmaps", "subresource": "", "verb": "list"},
+        {"api_group": "", "resource": "services", "subresource": "", "verb": "get"},
+        {"api_group": "", "resource": "services", "subresource": "", "verb": "list"},
+        {"api_group": "", "resource": "services", "subresource": "", "verb": "patch"}
+      ]
+    },
+    {
+      "service_account_id": "security-lab:argus-rbac-test:rare-worker",
+      "scenarios": ["C", "H"],
+      "workloads": ["Deployment/rare-worker"],
+      "required_permissions": [
+        {"api_group": "", "resource": "configmaps", "subresource": "", "verb": "get"},
+        {"api_group": "", "resource": "configmaps", "subresource": "", "verb": "list"}
+      ],
+      "rare_conditional_permissions": [
+        {"api_group": "", "resource": "events", "subresource": "", "verb": "create"}
+      ],
+      "forbidden_denied_probes": [],
+      "excessive_granted_permissions": []
+    },
+    {
+      "service_account_id": "security-lab:argus-rbac-test:shared-observer",
+      "scenarios": ["E"],
+      "workloads": ["Deployment/shared-worker-a", "Deployment/shared-worker-b"],
+      "shared_service_account": true,
+      "required_permissions": [
+        {"api_group": "", "resource": "configmaps", "subresource": "", "verb": "list"},
+        {"api_group": "", "resource": "services", "subresource": "", "verb": "list"}
+      ],
+      "rare_conditional_permissions": [],
+      "forbidden_denied_probes": [],
+      "excessive_granted_permissions": [
+        {"api_group": "", "resource": "configmaps", "subresource": "", "verb": "get"},
+        {"api_group": "", "resource": "services", "subresource": "", "verb": "get"}
+      ]
+    }
+  ]
+}

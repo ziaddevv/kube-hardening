@@ -453,11 +453,95 @@ paths:
                       $ref: "#/components/schemas/DriftEventRecord"
                   total: { type: integer }
 
+  /api/v1/ai/rbac/baselines:
+    post:
+      tags: [RBAC Baselines & Drift]
+      summary: Capture an explicit deterministic RBAC baseline (observed AAL operations, granted permissions, and Role/Binding versions)
+      operationId: createRBACBaseline
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [namespace]
+              properties:
+                cluster_id: { type: string, default: security-lab }
+                scope_type: { type: string, enum: [service_account, namespace], default: namespace }
+                namespace: { type: string }
+                service_account_id: { type: string, nullable: true }
+                observation_window: { type: object }
+                notes: { type: string }
+      responses:
+        "201":
+          description: RBAC baseline captured
+    get:
+      tags: [RBAC Baselines & Drift]
+      summary: List stored deterministic RBAC baselines
+      operationId: listRBACBaselines
+      parameters:
+        - name: cluster_id
+          in: query
+          schema: { type: string }
+        - name: namespace
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Stored RBAC baselines
+
+  /api/v1/ai/rbac/drift/check:
+    post:
+      tags: [RBAC Baselines & Drift]
+      summary: Deterministically detect runtime permission usage drift and RBAC configuration drift against a baseline
+      operationId: checkRBACDrift
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [baseline_id]
+              properties:
+                baseline_id: { type: string }
+                observation_window: { type: object }
+      responses:
+        "200":
+          description: Detected RBAC drift events
+
+  /api/v1/ai/rbac/drift/events:
+    get:
+      tags: [RBAC Baselines & Drift]
+      summary: List detected RBAC drift events (filterable by drift_category runtime_permission_usage or rbac_configuration)
+      operationId: listRBACDriftEvents
+      parameters:
+        - name: cluster_id
+          in: query
+          schema: { type: string }
+        - name: namespace
+          in: query
+          schema: { type: string }
+        - name: baseline_id
+          in: query
+          schema: { type: string }
+        - name: drift_category
+          in: query
+          schema: { type: string, enum: [runtime_permission_usage, rbac_configuration] }
+      responses:
+        "200":
+          description: Detected RBAC drift events
+
 components:
   schemas:
     WorkflowType:
       type: string
-      enum: [policy_creation, policy_refinement, drift_investigation]
+      enum:
+        - policy_creation
+        - policy_refinement
+        - drift_investigation
+        - role_creation
+        - role_refinement
+        - rbac_drift_investigation
 
     AnalysisRunStatus:
       type: string
