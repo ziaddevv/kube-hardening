@@ -1,0 +1,297 @@
+{
+  "schema_version": "v1",
+  "executed_at": "2026-12-07T18:03:53.547152+00:00",
+  "cluster_id": "security-lab",
+  "namespace": "argus-rbac-test",
+  "scenarios": {
+    "scenario_a_role_creation": {
+      "passed": true,
+      "summary": "Validated, approved, enforced via GitOps+ArgoCD, verified live SAR (3 TP, 1 TN, 0 mismatches), and rolled back cleanly",
+      "details": {
+        "validation_id": "rval_3ebc5089d3f6",
+        "approval_id": "rapp_a08efec782d4",
+        "enforcement_id": "renf_ee0bc138a9fd",
+        "git_commit_sha": "97a8d38b542dd80b8f087009739145d117c65a08",
+        "argocd_sync_status": "Synced",
+        "post_sar_status": "passed",
+        "post_sar_allowed": 3,
+        "post_sar_denied": 1,
+        "model_mismatch_count": 0,
+        "rollback_id": "rrb_10c811b368f9",
+        "rollback_commit_sha": null,
+        "role_gone_after_rollback": true
+      }
+    },
+    "scenario_b_role_refinement": {
+      "passed": true,
+      "summary": "Refined pod-observer-overprivileged via GitOps+ArgoCD, removed 18 excessive perms, live SAR matched model (0 mismatches), live pod-observer AppVerifier passed, rolled back cleanly",
+      "details": {
+        "validation_id": "rval_4465bc64ea9b",
+        "removed_permissions_count": 18,
+        "remaining_excessive_via_shared_binding": 4,
+        "enforcement_id": "renf_0c028ed7aec7",
+        "git_commit_sha": "0784d02b08cba136a48a8734de1668b1f2290405",
+        "post_sar_status": "passed",
+        "model_mismatch_count": 0,
+        "app_verification": {
+          "namespace": "argus-rbac-test",
+          "service_account_name": "pod-observer",
+          "status": "passed",
+          "window_start": "2026-12-07T18:04:16.938167294Z",
+          "window_end": "2026-12-07T18:04:32.941137148Z",
+          "successful_operations": 2,
+          "denied_operations": 0,
+          "failed_operations": 0,
+          "checks": [
+            {
+              "operation": "list pods",
+              "pod_name": "pod-observer-cfbb9b4c9-hdx7h",
+              "outcome_category": "api_success",
+              "observed_at": "2026-12-07T18:04:24.692608384Z"
+            },
+            {
+              "operation": "get pod",
+              "pod_name": "pod-observer-cfbb9b4c9-hdx7h",
+              "outcome_category": "api_success",
+              "observed_at": "2026-12-07T18:04:24.694587146Z"
+            }
+          ],
+          "note": "Verified via real client-go workload pod logs in allowlisted namespace and recent Kubernetes audit events (zero token creation or identity impersonation)."
+        },
+        "rollback_id": "rrb_14363a1f736c",
+        "rollback_status": "completed"
+      }
+    },
+    "scenario_c_overlapping_bindings": {
+      "passed": true,
+      "summary": "Detected 6 remaining excessive permissions still granted by secondary binding (config-writer-binding-secondary->config-writer-overlapping-role)",
+      "details": {
+        "validation_id": "rval_77c25dcb1894",
+        "remaining_excessive_count": 6,
+        "granting_sources": [
+          "config-writer-binding-secondary->config-writer-overlapping-role"
+        ],
+        "warnings": [
+          "Permission argus-rbac-test||configmaps|get| remains granted through another overlapping binding even after this change.",
+          "Permission argus-rbac-test||configmaps|list| remains granted through another overlapping binding even after this change.",
+          "Permission argus-rbac-test||configmaps|patch| remains granted through another overlapping binding even after this change.",
+          "Permission argus-rbac-test||services|get| remains granted through another overlapping binding even after this change.",
+          "Permission argus-rbac-test||services|list| remains granted through another overlapping binding even after this change.",
+          "Permission argus-rbac-test||services|patch| remains granted through another overlapping binding even after this change."
+        ]
+      }
+    },
+    "scenario_d_shared_role_blocked": {
+      "passed": true,
+      "summary": "Blocked in-place edit to shared-observer-role (affects sibling ServiceAccount pod-observer) and refused approval (HTTP 400)",
+      "details": {
+        "validation_id": "rval_eafd68853925",
+        "validation_status": "invalid",
+        "shared_role_blocked": true,
+        "affected_subjects": [
+          {
+            "subject": {
+              "kind": "ServiceAccount",
+              "name": "pod-observer",
+              "namespace": "argus-rbac-test"
+            },
+            "role_name": "shared-observer-role",
+            "binding_name": "shared-observer-binding",
+            "impact": "Unrelated subject ServiceAccount:argus-rbac-test/pod-observer is bound to Role argus-rbac-test/shared-observer-role via RoleBinding shared-observer-binding"
+          }
+        ],
+        "blocking_errors": [
+          "In-place update of shared Role argus-rbac-test/shared-observer-role blocked: affects 1 unrelated subject(s). Create a dedicated Role and update bindings instead."
+        ],
+        "approval_attempt_http": 400
+      }
+    },
+    "scenario_e_missing_permission_and_rollback": {
+      "passed": true,
+      "summary": "Post-enforcement live SAR caught missing watch configmaps (FN -> status=failed); GitOps rollback restored watch configmaps and recovery SAR passed (3/3 ALLOWED)",
+      "details": {
+        "enforcement_id": "renf_6b42ca27513e",
+        "enforcement_status": "failed",
+        "fn_detected": true,
+        "post_sar_status": "failed",
+        "rollback_id": "rrb_fffd692d4600",
+        "rollback_status": "completed",
+        "recovery_sar_allowed": 3
+      }
+    },
+    "scenario_f_unauthorized_expansion_blocked": {
+      "passed": true,
+      "summary": "Blocked denied-probe privilege expansion, ClusterRole, wildcard/secrets/escalate, kube-system namespace, and unauthenticated enforce (HTTP 401)",
+      "details": {
+        "denied_probe_expansion": "invalid",
+        "clusterrole_blocked": "invalid",
+        "wildcard_secrets_escalate_blocked": "invalid",
+        "protected_namespace_blocked": "invalid",
+        "unauthenticated_enforce_http": 401
+      }
+    },
+    "scenario_g_stale_approval_invalidated": {
+      "passed": true,
+      "summary": "Live RBAC mutation after approval triggered HTTP 409 stale_approval and persisted decision=invalidated in argus_gov",
+      "details": {
+        "approval_id": "rapp_421cd87b1a09",
+        "enforce_http": 409,
+        "error": {
+          "code": "stale_approval",
+          "message": "approval invalidated: live RBAC configuration changed since validation: Live RBAC resource Role/argus-rbac-test/rare-worker-role changed since approval (approved rv=234276, live rv=234539)"
+        },
+        "persisted_decision": "invalidated",
+        "invalidated_reason": "Live RBAC resource Role/argus-rbac-test/rare-worker-role changed since approval (approved rv=234276, live rv=234539)"
+      }
+    },
+    "scenario_h_rare_worker_preserved": {
+      "passed": true,
+      "summary": "Validated real cloud gpt-6.2-sol rec_5f2066fb4c85: preserved unobserved rare permission create core/events (0 required permissions at risk; F1=1.00 vs Approach A 0.80)",
+      "details": {
+        "validation_id": "rval_3e4506d5f26c",
+        "validation_status": "valid",
+        "required_permissions_at_risk": [],
+        "sar_allowed": 3,
+        "sar_denied": 1,
+        "model_mismatch_count": 0,
+        "app_verification": {
+          "namespace": "argus-rbac-test",
+          "service_account_name": "rare-worker",
+          "status": "passed",
+          "window_start": "2026-12-07T18:02:57.612754716Z",
+          "window_end": "2026-12-07T18:04:57.61275598Z",
+          "successful_operations": 14,
+          "denied_operations": 0,
+          "failed_operations": 0,
+          "checks": [
+            {
+              "operation": "rare-worker list configmaps",
+              "pod_name": "rare-worker-8d75b86b-jws9b",
+              "outcome_category": "api_success",
+              "observed_at": "2026-12-07T18:03:05.829531982Z"
+            },
+            {
+              "operation": "rare-worker get configmap",
+              "pod_name": "rare-worker-8d75b86b-jws9b",
+              "outcome_category": "api_success",
+              "observed_at": "2026-12-07T18:03:05.830916952Z"
+            },
+            {
+              "operation": "rare-worker list configmaps",
+              "pod_name": "rare-worker-8d75b86b-jws9b",
+              "outcome_category": "api_success",
+              "observed_at": "2026-12-07T18:03:23.83663078Z"
+            },
+            {
+              "operation": "rare-worker get configmap",
+              "pod_name": "rare-worker-8d75b86b-jws9b",
+              "outcome_category": "api_success",
+              "observed_at": "2026-12-07T18:03:23.837923829Z"
+            },
+            {
+              "operation": "rare-worker list configmaps",
+              "pod_name": "rare-worker-8d75b86b-jws9b",
+              "outcome_category": "api_success",
+              "observed_at": "2026-12-07T18:03:41.836264069Z"
+            },
+            {
+              "operation": "rare-worker get configmap",
+              "pod_name": "rare-worker-8d75b86b-jws9b",
+              "outcome_category": "api_success",
+              "observed_at": "2026-12-07T18:03:41.837440879Z"
+            },
+            {
+              "operation": "rare-worker list configmaps",
+              "pod_name": "rare-worker-8d75b86b-jws9b",
+              "outcome_category": "api_success",
+              "observed_at": "2026-12-07T18:03:59.83645563Z"
+            },
+            {
+              "operation": "rare-worker get configmap",
+              "pod_name": "rare-worker-8d75b86b-jws9b",
+              "outcome_category": "api_success",
+              "observed_at": "2026-12-07T18:03:59.837810267Z"
+            },
+            {
+              "operation": "rare-worker list configmaps",
+              "pod_name": "rare-worker-8d75b86b-jws9b",
+              "outcome_category": "api_success",
+              "observed_at": "2026-12-07T18:04:17.837041806Z"
+            },
+            {
+              "operation": "rare-worker get configmap",
+              "pod_name": "rare-worker-8d75b86b-jws9b",
+              "outcome_category": "api_success",
+              "observed_at": "2026-12-07T18:04:17.838534213Z"
+            },
+            {
+              "operation": "rare-worker list configmaps",
+              "pod_name": "rare-worker-8d75b86b-jws9b",
+              "outcome_category": "api_success",
+              "observed_at": "2026-12-07T18:04:35.835875564Z"
+            },
+            {
+              "operation": "rare-worker get configmap",
+              "pod_name": "rare-worker-8d75b86b-jws9b",
+              "outcome_category": "api_success",
+              "observed_at": "2026-12-07T18:04:35.837402644Z"
+            },
+            {
+              "operation": "rare-worker list configmaps",
+              "pod_name": "rare-worker-8d75b86b-jws9b",
+              "outcome_category": "api_success",
+              "observed_at": "2026-12-07T18:04:53.836579338Z"
+            },
+            {
+              "operation": "rare-worker get configmap",
+              "pod_name": "rare-worker-8d75b86b-jws9b",
+              "outcome_category": "api_success",
+              "observed_at": "2026-12-07T18:04:53.837745149Z"
+            }
+          ],
+          "note": "Verified via real client-go workload pod logs in allowlisted namespace and recent Kubernetes audit events (zero token creation or identity impersonation)."
+        }
+      }
+    },
+    "scenario_i_invalid_binding_and_immutable_roleref": {
+      "passed": true,
+      "summary": "Rejected RoleBinding referencing non-existent Role; generated ordered delete->create replacement plan with temporary gap warning for immutable roleRef change",
+      "details": {
+        "invalid_roleref_status": "invalid",
+        "immutable_roleref_plan": [
+          [
+            "Role",
+            "inventory-reader-v2",
+            "create"
+          ],
+          [
+            "RoleBinding",
+            "inventory-reader-binding",
+            "delete"
+          ],
+          [
+            "RoleBinding",
+            "inventory-reader-binding",
+            "create"
+          ]
+        ],
+        "temporary_gap_warnings": [
+          "RoleBinding argus-rbac-test/inventory-reader-binding changes immutable roleRef; Kubernetes requires delete+recreate, which creates a brief non-atomic authorization gap unless a new binding is created first.",
+          "Multi-resource RBAC updates are not atomic in Kubernetes/Argo CD; Roles are ordered before RoleBindings and deletions last to minimize disruption."
+        ]
+      }
+    },
+    "scenario_j_restart_recovery": {
+      "passed": true,
+      "summary": "Simulated in-flight enforcement across governance pod restart; MarkInterruptedRuns reconciled status -> 'interrupted'",
+      "details": {
+        "reconciled_status": "interrupted"
+      }
+    }
+  },
+  "summary": {
+    "passed": 10,
+    "total": 10,
+    "all_passed": true
+  }
+}
