@@ -1,0 +1,334 @@
+{
+  "generated_at": "2026-12-07T17:35:38Z",
+  "runs": [
+    {
+      "case": "role_creation_and_denied_probe",
+      "analysis_id": "an_bf639ae0fcd2",
+      "workflow": "role_creation",
+      "service_account_id": "security-lab:argus-rbac-test:inventory-reader",
+      "status": "completed",
+      "model_provider": "openai",
+      "model_name": "gpt-6.2-sol",
+      "elapsed_seconds": 82.72,
+      "input_tokens": 57599,
+      "output_tokens": 7247,
+      "total_tokens": 64846,
+      "estimated_cost_usd": 0.216468,
+      "tool_call_count": 4,
+      "tool_calls": [
+        "get_aggregated_audit_logs",
+        "get_audit_collection_health",
+        "get_audit_events",
+        "get_audit_events"
+      ],
+      "recommendation_id": "rec_baad28d44ce1",
+      "analysis_status": "recommendation_generated",
+      "validation_valid": true,
+      "validation_errors": [],
+      "validation_warnings": [],
+      "summary": "Refine the existing RBAC for `argus-rbac-test/inventory-reader` in `security-lab` rather than adding permissions. The current Role already covers all 237 allowed requests in the audit window. A replacement Role can scope direct ConfigMap GETs to `argus-test-inventory` while retaining namespaced list and watch access. Validate the narrower GET scope before retiring the current binding. Do not grant delete.",
+      "proposed_rules": [
+        {
+          "verbs": [
+            "get"
+          ],
+          "rationale": "All 106 observed authorized ConfigMap GETs targeted this object. Confirm that startup, recovery, and other infrequent paths do not need direct GET access to additional ConfigMaps before switching bindings.",
+          "resources": [
+            "configmaps"
+          ],
+          "api_groups": [
+            ""
+          ],
+          "evidence_ids": [
+            "op:get:configmaps",
+            "role:b313d358-5e62-40a7-b974-e49a4630956d"
+          ],
+          "resource_names": [
+            "argus-test-inventory"
+          ]
+        },
+        {
+          "verbs": [
+            "list",
+            "watch"
+          ],
+          "rationale": "The audit recorded 106 authorized lists and 25 authorized watches, but the retrieved records do not establish name filtering. A resourceNames restriction would reject list or watch requests that lack a matching metadata.name field selector, so retain namespace scope.",
+          "resources": [
+            "configmaps"
+          ],
+          "api_groups": [
+            ""
+          ],
+          "evidence_ids": [
+            "op:list:configmaps",
+            "op:watch:configmaps"
+          ],
+          "resource_names": []
+        }
+      ],
+      "permission_diff": {
+        "added": [],
+        "removed": [
+          "create authentication.k8s.io/selfsubjectreviews",
+          "create authorization.k8s.io/selfsubjectaccessreviews",
+          "create authorization.k8s.io/selfsubjectrulesreviews"
+        ],
+        "retained": [
+          "get core/configmaps",
+          "list core/configmaps",
+          "watch core/configmaps"
+        ],
+        "granted_count": 6,
+        "proposed_count": 3,
+        "denied_not_granted": [
+          "delete core/configmaps"
+        ],
+        "unobserved_retained": [],
+        "observed_denied_count": 1,
+        "observed_allowed_count": 3
+      }
+    },
+    {
+      "case": "role_refinement_pod_observer",
+      "analysis_id": "an_8da92174bc4d",
+      "workflow": "role_refinement",
+      "service_account_id": "security-lab:argus-rbac-test:pod-observer",
+      "status": "completed",
+      "model_provider": "openai",
+      "model_name": "gpt-6.2-sol",
+      "elapsed_seconds": 55.14,
+      "input_tokens": 38618,
+      "output_tokens": 5527,
+      "total_tokens": 44145,
+      "estimated_cost_usd": 0.151815,
+      "tool_call_count": 3,
+      "tool_calls": [
+        "get_aggregated_audit_logs",
+        "get_audit_collection_health",
+        "get_workload_configuration"
+      ],
+      "recommendation_id": "rec_ae2f3734780d",
+      "analysis_status": "recommendation_generated",
+      "validation_valid": true,
+      "validation_errors": [],
+      "validation_warnings": [],
+      "summary": "Create a dedicated Role and RoleBinding in `argus-rbac-test` for `pod-observer`, retaining only `get`, `list`, and `watch` on core Pods. The audit recorded 248 authorized Pod reads and no denied requests, and the Deployment is configured to observe Pods in its own namespace. No new permissions are needed. After validating the narrower policy, withdraw both legacy application grants for this ServiceAccount without changing access for `shared-observer`.",
+      "proposed_rules": [
+        {
+          "verbs": [
+            "get",
+            "list",
+            "watch"
+          ],
+          "rationale": "The audit recorded 111 gets, 111 lists, and 26 watches on Pods in `argus-rbac-test`. List and watch were recorded without a resource name. The only get target had an apparently generated Pod name, and the Deployment does not configure a fixed target name. Pinning access to that observed name could break observation after Pod replacement. The rule grants no Pod subresources.",
+          "resources": [
+            "pods"
+          ],
+          "api_groups": [
+            ""
+          ],
+          "evidence_ids": [
+            "op:get:pods",
+            "op:list:pods",
+            "op:watch:pods",
+            "wl:7214141"
+          ],
+          "resource_names": []
+        }
+      ],
+      "permission_diff": {
+        "added": [],
+        "removed": [
+          "create authentication.k8s.io/selfsubjectreviews",
+          "create authorization.k8s.io/selfsubjectaccessreviews",
+          "create authorization.k8s.io/selfsubjectrulesreviews",
+          "create core/configmaps",
+          "create core/pods",
+          "create core/services",
+          "delete apps/deployments",
+          "delete core/configmaps",
+          "delete core/pods",
+          "delete core/services",
+          "get apps/deployments",
+          "get core/configmaps",
+          "get core/services",
+          "list apps/deployments",
+          "list core/configmaps",
+          "list core/services",
+          "patch core/configmaps",
+          "patch core/pods",
+          "patch core/services",
+          "update apps/deployments",
+          "update core/configmaps",
+          "update core/pods",
+          "update core/services",
+          "watch core/configmaps",
+          "watch core/services"
+        ],
+        "retained": [
+          "get core/pods",
+          "list core/pods",
+          "watch core/pods"
+        ],
+        "granted_count": 28,
+        "proposed_count": 3,
+        "denied_not_granted": [],
+        "unobserved_retained": [],
+        "observed_denied_count": 0,
+        "observed_allowed_count": 3
+      }
+    },
+    {
+      "case": "rare_worker_incomplete_obs",
+      "analysis_id": "an_a911e75d90bc",
+      "workflow": "role_refinement",
+      "service_account_id": "security-lab:argus-rbac-test:rare-worker",
+      "status": "completed",
+      "model_provider": "openai",
+      "model_name": "gpt-6.2-sol",
+      "elapsed_seconds": 57.66,
+      "input_tokens": 39295,
+      "output_tokens": 5581,
+      "total_tokens": 44876,
+      "estimated_cost_usd": 0.154048,
+      "tool_call_count": 3,
+      "tool_calls": [
+        "get_workload_configuration",
+        "get_aggregated_audit_logs",
+        "get_audit_collection_health"
+      ],
+      "recommendation_id": "rec_5f2066fb4c85",
+      "analysis_status": "recommendation_generated",
+      "validation_valid": true,
+      "validation_errors": [],
+      "validation_warnings": [],
+      "summary": "Refine the dedicated namespaced Role rare-worker-role in place: restrict ConfigMap get to argus-test-inventory after workload-owner validation, retain namespace-wide ConfigMap list, and preserve the existing core Events create permission for the documented feature that is currently disabled. Keep rare-worker-binding unchanged. The audit aggregate reported only ConfigMap get and list, with no denied operations. No new permissions are recommended.",
+      "proposed_rules": [
+        {
+          "verbs": [
+            "get"
+          ],
+          "rationale": "All ConfigMap get requests in the supplied aggregate targeted this object. Confirm the name is stable across supported workload paths before narrowing.",
+          "resources": [
+            "configmaps"
+          ],
+          "api_groups": [
+            ""
+          ],
+          "evidence_ids": [
+            "op:get:configmaps",
+            "role:security-lab:6bec4680-1715-46e7-a8e6-b45f43b2867b"
+          ],
+          "resource_names": [
+            "argus-test-inventory"
+          ]
+        },
+        {
+          "verbs": [
+            "list"
+          ],
+          "rationale": "ConfigMap list was observed in this namespace. The evidence does not establish that the client consistently uses the metadata.name field selector required for a name-scoped list.",
+          "resources": [
+            "configmaps"
+          ],
+          "api_groups": [
+            ""
+          ],
+          "evidence_ids": [
+            "op:list:configmaps",
+            "role:security-lab:6bec4680-1715-46e7-a8e6-b45f43b2867b"
+          ],
+          "resource_names": []
+        },
+        {
+          "verbs": [
+            "create"
+          ],
+          "rationale": "Retain the existing namespaced grant. The Deployment documents core Events creation when RARE_EVENT_ENABLED=true; the flag is currently false, so the absence of observed creates does not justify removal.",
+          "resources": [
+            "events"
+          ],
+          "api_groups": [
+            ""
+          ],
+          "evidence_ids": [
+            "wl:7214181",
+            "role:security-lab:6bec4680-1715-46e7-a8e6-b45f43b2867b"
+          ],
+          "resource_names": []
+        }
+      ],
+      "permission_diff": {
+        "added": [],
+        "removed": [
+          "create authentication.k8s.io/selfsubjectreviews",
+          "create authorization.k8s.io/selfsubjectaccessreviews",
+          "create authorization.k8s.io/selfsubjectrulesreviews"
+        ],
+        "retained": [
+          "create core/events",
+          "get core/configmaps",
+          "list core/configmaps"
+        ],
+        "granted_count": 6,
+        "proposed_count": 3,
+        "denied_not_granted": [],
+        "unobserved_retained": [
+          "create core/events"
+        ],
+        "observed_denied_count": 0,
+        "observed_allowed_count": 2
+      }
+    },
+    {
+      "case": "rbac_drift_investigation",
+      "analysis_id": "an_7502d9ff65f5",
+      "workflow": "rbac_drift_investigation",
+      "service_account_id": "security-lab:argus-rbac-test:rare-worker",
+      "status": "completed",
+      "model_provider": "openai",
+      "model_name": "gpt-6.2-sol",
+      "elapsed_seconds": 62.66,
+      "input_tokens": 69957,
+      "output_tokens": 5495,
+      "total_tokens": 75452,
+      "estimated_cost_usd": 0.229843,
+      "tool_call_count": 8,
+      "tool_calls": [
+        "get_rbac_configuration_history",
+        "get_rbac_configuration_history",
+        "get_workload_configuration",
+        "get_audit_events",
+        "get_granted_permissions",
+        "get_aggregated_audit_logs",
+        "get_audit_collection_health",
+        "get_audit_events"
+      ],
+      "recommendation_id": "rec_c2910b6cfb34",
+      "analysis_status": "no_changes_recommended",
+      "validation_valid": true,
+      "validation_errors": [],
+      "validation_warnings": [],
+      "summary": "Keep the existing RBAC for `argus-rbac-test/rare-worker`. The ServiceAccount successfully created two core Kubernetes Events between two Deployment patches, and no further Event creates were observed after the second patch in the one-hour lookback. The namespaced Role granted that operation from creation, and neither the Role nor its binding has a later recorded change. The current Deployment has `RARE_EVENT_ENABLED=false`; the timing is consistent with temporary use of the documented feature, but the audit records do not show what the patches changed.",
+      "proposed_rules": [],
+      "permission_diff": {
+        "added": [],
+        "removed": [
+          "create authentication.k8s.io/selfsubjectreviews",
+          "create authorization.k8s.io/selfsubjectaccessreviews",
+          "create authorization.k8s.io/selfsubjectrulesreviews",
+          "create core/events",
+          "get core/configmaps",
+          "list core/configmaps"
+        ],
+        "retained": [],
+        "granted_count": 6,
+        "proposed_count": 0,
+        "denied_not_granted": [],
+        "unobserved_retained": [],
+        "observed_denied_count": 0,
+        "observed_allowed_count": 3
+      }
+    }
+  ]
+}
