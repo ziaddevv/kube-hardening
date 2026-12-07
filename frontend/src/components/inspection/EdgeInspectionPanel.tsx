@@ -8,7 +8,7 @@ import {
   formatTimestamp,
   resolutionLabel,
 } from '../../utils/format';
-import { Badge, Button, EmptyState, ErrorState, KeyValueGrid, LoadingState, NoticeBanner } from '../ui/Primitives';
+import { Badge, Button, EmptyState, ErrorState, KeyValueGrid, LoadingState } from '../ui/Primitives';
 
 interface EdgeInspectionPanelProps {
   edgeId: string;
@@ -95,10 +95,6 @@ export const EdgeInspectionPanel: React.FC<EdgeInspectionPanelProps> = ({
 
         {detailQuery.data && edge && src && dst && (
           <>
-            <NoticeBanner tone="info">
-              {detailQuery.data.notice}
-            </NoticeBanner>
-
             <div className="flex flex-wrap items-center gap-1.5">
               <Badge tone="sky">
                 {edge.protocol} / Port {formatPort(edge.destination_port)}
@@ -135,14 +131,12 @@ export const EdgeInspectionPanel: React.FC<EdgeInspectionPanelProps> = ({
                 <div className="mt-0.5 text-lg font-bold text-emerald-600 dark:text-emerald-400">
                   {formatNumber(edge.forwarded_observations)}
                 </div>
-                <div className="text-[10px] text-fg-muted">Not a unique TCP session count</div>
               </div>
               <div className="rounded-md border border-border bg-surface-subtle/50 p-3">
                 <div className="text-[11px] text-fg-muted">Dropped Observations</div>
                 <div className="mt-0.5 text-lg font-bold text-rose-600 dark:text-rose-400">
                   {formatNumber(edge.dropped_observations)}
                 </div>
-                <div className="text-[10px] text-fg-muted">Not by itself a confirmed attack</div>
               </div>
             </div>
 

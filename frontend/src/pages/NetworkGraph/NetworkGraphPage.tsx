@@ -18,7 +18,7 @@ import {
 import { useDashboard } from '../../context/DashboardContext';
 import { useGraph } from '../../hooks/useApi';
 import type { GraphNode } from '../../types/api';
-import { formatNumber, formatTimestamp, resolutionLabel } from '../../utils/format';
+import { formatNumber, resolutionLabel } from '../../utils/format';
 import { transformGraphToCytoscape } from '../../utils/graphTransform';
 import { Badge, Button, EmptyState, ErrorState, KeyValueGrid, LoadingState, NoticeBanner } from '../../components/ui/Primitives';
 import {
@@ -421,9 +421,6 @@ export const NetworkGraphPage: React.FC = () => {
               <AlertTriangle className="h-3 w-3" /> Telemetry gaps/drops recorded in window
             </Badge>
           )}
-        </div>
-        <div className="flex items-center gap-2 font-mono text-fg-muted">
-          <span>Latest obs: {formatTimestamp(meta?.latest_observation_at)}</span>
         </div>
       </div>
 

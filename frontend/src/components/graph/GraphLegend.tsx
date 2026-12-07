@@ -1,15 +1,11 @@
 import React from 'react';
-import { Info } from 'lucide-react';
 
 export const GraphLegend: React.FC = () => (
   <div
     aria-label="Network graph legend"
     className="rounded-md border border-border bg-surface-elevated/95 p-3 text-[11px] shadow-md backdrop-blur-sm space-y-2.5 w-64"
   >
-    <div className="font-semibold text-fg flex items-center justify-between">
-      <span>Graph Legend</span>
-      <span className="text-[10px] font-normal text-fg-muted">Observed telemetry</span>
-    </div>
+    <div className="font-semibold text-fg">Graph Legend</div>
 
     <div className="space-y-1">
       <div className="text-[10px] font-semibold uppercase tracking-wide text-fg-muted">Nodes</div>
@@ -61,13 +57,6 @@ export const GraphLegend: React.FC = () => (
           <span>Uncertain / unresolved origin</span>
         </div>
       </div>
-    </div>
-
-    <div className="flex items-start gap-1.5 border-t border-border pt-2 text-[10px] leading-snug text-fg-muted">
-      <Info className="mt-0.5 h-3 w-3 shrink-0 text-accent" />
-      <span>
-        Edges reflect observed runtime flows (replies excluded), not authorized permissions or confirmed attacks.
-      </span>
     </div>
   </div>
 );

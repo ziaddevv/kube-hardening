@@ -4,7 +4,7 @@ import { useDashboard } from '../../context/DashboardContext';
 import { usePolicies, usePolicyYaml } from '../../hooks/useApi';
 import type { PolicyItem } from '../../types/api';
 import { formatTimestamp } from '../../utils/format';
-import { Badge, Button, Card, EmptyState, ErrorState, LoadingState, NoticeBanner } from '../../components/ui/Primitives';
+import { Badge, Button, Card, EmptyState, ErrorState, LoadingState } from '../../components/ui/Primitives';
 import { CodeViewer } from '../../components/ui/CodeViewer';
 
 function summarizeRuleSummary(rules: unknown): { ports: string[]; protocols: string[]; cidrs: string[]; count: number } {
@@ -97,19 +97,9 @@ export const PoliciesPage: React.FC = () => {
     <div className="flex h-full min-h-0">
       <div className="min-w-0 flex-1 overflow-auto p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h1 className="text-lg font-semibold tracking-tight text-fg">Policy Explorer (Read-Only)</h1>
-            <p className="text-xs text-fg-muted">
-              Existing Kubernetes NetworkPolicies, CiliumNetworkPolicies, and CiliumClusterwideNetworkPolicies.
-            </p>
-          </div>
+          <h1 className="text-lg font-semibold tracking-tight text-fg">Policies</h1>
           <Badge tone="neutral">{filteredPolicies.length} policies</Badge>
         </div>
-
-        <NoticeBanner tone="warning" title="Candidate Policy Associations Only — Not Effective Permission Analysis">
-          {policiesQuery.data?.candidate_association_notice ||
-            'Candidate workload associations are derived from namespace and label selector hints only; the presence of a policy does not prove a workload is protected or least-privileged. Policy creation, editing, and enforcement are intentionally excluded in Phase 5.'}
-        </NoticeBanner>
 
         {/* Filters */}
         <Card className="flex flex-wrap items-center gap-2 p-3">
@@ -247,8 +237,6 @@ export const PoliciesPage: React.FC = () => {
           </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto p-4 space-y-4">
-            <NoticeBanner tone="warning">{selectedPolicy.candidate_association_notice}</NoticeBanner>
-
             <div className="space-y-1.5">
               <div className="text-xs font-semibold text-fg">
                 Candidate Associated Workloads ({selectedPolicy.candidate_workloads.length})

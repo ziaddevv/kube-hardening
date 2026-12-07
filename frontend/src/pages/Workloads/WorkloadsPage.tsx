@@ -41,12 +41,7 @@ export const WorkloadsPage: React.FC = () => {
     <div className="flex h-full min-h-0">
       <div className="min-w-0 flex-1 overflow-auto p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h1 className="text-lg font-semibold tracking-tight text-fg">Workloads Explorer</h1>
-            <p className="text-xs text-fg-muted">
-              Logical Kubernetes controllers and standalone Pods tracked by stable workload IDs.
-            </p>
-          </div>
+          <h1 className="text-lg font-semibold tracking-tight text-fg">Workloads</h1>
           {pagination && (
             <Badge tone="neutral">{formatNumber(pagination.total)} workloads</Badge>
           )}

@@ -9,7 +9,7 @@ interface ApiKeyBannerProps {
   compact?: boolean;
 }
 
-export const ApiKeyBanner: React.FC<ApiKeyBannerProps> = ({ aiStatus, compact = false }) => {
+export const ApiKeyBanner: React.FC<ApiKeyBannerProps> = ({ aiStatus }) => {
   const setMutation = useSetAICredentials();
   const clearMutation = useClearAICredentials();
 
@@ -89,16 +89,8 @@ export const ApiKeyBanner: React.FC<ApiKeyBannerProps> = ({ aiStatus, compact = 
         </div>
       </div>
 
-      {!compact && (
-        <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] text-fg-muted">
-          <span>Endpoint: <span className="text-fg">{aiStatus.base_url}</span></span>
-          <span>Prompt: <span className="text-fg">{aiStatus.prompt_version}</span></span>
-          <span>store=false: <span className="text-fg">{aiStatus.store_responses_disabled ? 'Enabled' : 'No'}</span></span>
-        </div>
-      )}
-
       {shouldShowForm && (
-        <form onSubmit={handleApply} className="space-y-2 pt-1">
+        <form onSubmit={handleApply} className="pt-1">
           <div className="flex flex-wrap items-center gap-2">
             <input
               type="password"
@@ -107,7 +99,7 @@ export const ApiKeyBanner: React.FC<ApiKeyBannerProps> = ({ aiStatus, compact = 
               aria-label="LLM provider API key"
               value={apiKeyInput}
               onChange={(e) => setApiKeyInput(e.target.value)}
-              placeholder="Paste your OPENAI_API_KEY (held in Hardening Engine RAM only)…"
+              placeholder="Paste OPENAI_API_KEY…"
               className="h-8 min-w-[220px] flex-1 rounded border border-border bg-surface px-2.5 font-mono text-xs text-fg placeholder:text-fg-muted"
             />
             <Button
@@ -119,10 +111,6 @@ export const ApiKeyBanner: React.FC<ApiKeyBannerProps> = ({ aiStatus, compact = 
               {setMutation.isPending ? 'Connecting…' : 'Connect Key'}
             </Button>
           </div>
-          <p className="text-[11px] text-fg-muted">
-            <strong>Local dev/demo only:</strong> The key is stored strictly in the Hardening Engine&apos;s process memory
-            (never saved to browser <code className="font-mono">localStorage</code>, PostgreSQL, disk, or logs) and clears automatically on pod restart.
-          </p>
         </form>
       )}
 

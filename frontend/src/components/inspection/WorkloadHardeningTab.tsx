@@ -35,7 +35,6 @@ const STAGE_LABELS: Record<string, string> = {
 export const WorkloadHardeningTab: React.FC<WorkloadHardeningTabProps> = ({
   clusterId,
   workloadId,
-  workloadName,
   workloadNamespace,
   timeRange,
 }) => {
@@ -47,7 +46,6 @@ export const WorkloadHardeningTab: React.FC<WorkloadHardeningTabProps> = ({
 
   const [selectedWindow, setSelectedWindow] = useState<string>(timeRange.window || '15m');
   const [selectedPolicyId, setSelectedPolicyId] = useState<string>('');
-  const [confirmedCloud, setConfirmedCloud] = useState<boolean>(false);
   const [activeAnalysisId, setActiveAnalysisId] = useState<string | null>(null);
 
   const activeQuery = useAnalysisDetail(activeAnalysisId);
@@ -57,7 +55,6 @@ export const WorkloadHardeningTab: React.FC<WorkloadHardeningTabProps> = ({
   const runs = analysesQuery.data?.analyses ?? [];
 
   const triggerWorkflow = (workflow: WorkflowType) => {
-    if (!confirmedCloud) return;
     const polId =
       workflow === 'policy_refinement'
         ? selectedPolicyId || (candidatePolicies[0]?.uid ? `${clusterId}:${candidatePolicies[0].uid}` : null)
@@ -90,13 +87,6 @@ export const WorkloadHardeningTab: React.FC<WorkloadHardeningTabProps> = ({
       ) : (
         <ApiKeyBanner aiStatus={aiStatus} compact />
       )}
-
-      <NoticeBanner tone="warning" title="Cloud Privacy & Advisory Boundary">
-        Triggering an analysis sends <strong>sanitized</strong> workload configurations and Aggregated Network Logs for{' '}
-        <code className="font-mono">{workloadNamespace}/{workloadName}</code> to the configured cloud model (
-        <code className="font-mono">{aiStatus?.model || 'gpt-6.2-sol'}</code>). Recommendations are{' '}
-        <strong>never automatically enforced</strong> in Kubernetes.
-      </NoticeBanner>
 
       {/* Trigger Form */}
       <div className="rounded-md border border-border p-3 space-y-3 text-xs">
@@ -137,18 +127,6 @@ export const WorkloadHardeningTab: React.FC<WorkloadHardeningTabProps> = ({
           </label>
         </div>
 
-        <label className="flex items-start gap-2 text-[11px] text-fg cursor-pointer">
-          <input
-            type="checkbox"
-            checked={confirmedCloud}
-            onChange={(e) => setConfirmedCloud(e.target.checked)}
-            className="mt-0.5"
-          />
-          <span>
-            I confirm submitting sanitized configuration and runtime ANL context for this workload to the configured cloud LLM.
-          </span>
-        </label>
-
         {createMutation.isError && (
           <NoticeBanner tone="error">{(createMutation.error as Error).message}</NoticeBanner>
         )}
@@ -156,7 +134,7 @@ export const WorkloadHardeningTab: React.FC<WorkloadHardeningTabProps> = ({
         <div className="flex flex-wrap gap-2">
           <Button
             variant="primary"
-            disabled={!confirmedCloud || !aiStatus?.provider_configured || createMutation.isPending}
+            disabled={!aiStatus?.provider_configured || createMutation.isPending}
             onClick={() => triggerWorkflow('policy_creation')}
           >
             <Sparkles className="h-3.5 w-3.5" />
@@ -164,7 +142,7 @@ export const WorkloadHardeningTab: React.FC<WorkloadHardeningTabProps> = ({
           </Button>
           <Button
             variant="secondary"
-            disabled={!confirmedCloud || !aiStatus?.provider_configured || createMutation.isPending}
+            disabled={!aiStatus?.provider_configured || createMutation.isPending}
             onClick={() => triggerWorkflow('policy_refinement')}
           >
             Analyze Existing Policies

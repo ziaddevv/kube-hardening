@@ -104,7 +104,7 @@ describe('Dashboard pages, inspection panels & security rendering', () => {
     renderWithProviders(<SystemHealthPage />);
     expect(await screen.findByText(/Telemetry or Pipeline Degradation Detected/i)).toBeInTheDocument();
     expect(screen.getByText(/Yes \(enforced\)/i)).toBeInTheDocument();
-    expect(screen.getByText(/Actual host filesystem \/ PVC available disk space is not directly measured/i)).toBeInTheDocument();
+    expect(screen.getByText(/1430 MB/i)).toBeInTheDocument();
   });
 
   it('renders PoliciesPage with non-authoritative candidate notice and read-only YAML drawer', async () => {
@@ -135,7 +135,6 @@ describe('Dashboard pages, inspection panels & security rendering', () => {
 
     renderWithProviders(<PoliciesPage />);
     const row = await screen.findByText('postgres-allow-kube-hardening');
-    expect(screen.getByText(/Candidate Policy Associations Only/i)).toBeInTheDocument();
     await user.click(row);
     expect(await screen.findByText(/Policy Configuration \(Read-Only\)/i)).toBeInTheDocument();
   });

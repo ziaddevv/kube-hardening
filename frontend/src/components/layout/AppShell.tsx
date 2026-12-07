@@ -194,18 +194,6 @@ export const AppShell: React.FC = () => {
             </NavLink>
           ))}
         </nav>
-
-        {!sidebarCollapsed && (
-          <div className="border-t border-border p-3 text-[11px] text-fg-muted space-y-1">
-            <div className="flex items-center justify-between">
-              <span>Mode</span>
-              <Badge tone="sky">Advisory Only</Badge>
-            </div>
-            <div className="text-[10px] leading-snug opacity-80">
-              AI recommendations require human review. Automated Kubernetes enforcement is disabled.
-            </div>
-          </div>
-        )}
       </aside>
 
       {/* Main Column */}

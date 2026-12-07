@@ -64,12 +64,7 @@ export const SystemHealthPage: React.FC = () => {
   return (
     <div className="mx-auto max-w-7xl space-y-5 p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-lg font-semibold tracking-tight text-fg">System Health &amp; Telemetry Integrity</h1>
-          <p className="text-xs text-fg-muted">
-            Explicitly separates API liveness, read-only PostgreSQL connectivity, Hubble collection freshness, inventory sync, processing backlog, and storage budget.
-          </p>
-        </div>
+        <h1 className="text-lg font-semibold tracking-tight text-fg">System Health</h1>
         <span className="font-mono text-[11px] text-fg-muted">Checked {formatTimestamp(st.checked_at)}</span>
       </div>
 
@@ -235,10 +230,6 @@ export const SystemHealthPage: React.FC = () => {
           />
         </div>
 
-        <NoticeBanner tone="info" title="Storage Measurement Scope">
-          {st.storage.note} Actual host filesystem / PVC available disk space is not directly measured by the read-only API.
-        </NoticeBanner>
-
         <div className="overflow-x-auto rounded-md border border-border">
           <table className="w-full text-left text-xs">
             <thead className="border-b border-border bg-surface-subtle/70 text-[11px] text-fg-muted">
@@ -260,17 +251,6 @@ export const SystemHealthPage: React.FC = () => {
           </table>
         </div>
       </Card>
-
-      {/* Telemetry Limitations */}
-      {st.health_counters_24h.telemetry_limitations?.length > 0 && (
-        <NoticeBanner tone="info" title="Known Telemetry Limitations">
-          <ul className="list-disc pl-4 space-y-0.5">
-            {st.health_counters_24h.telemetry_limitations.map((lim) => (
-              <li key={lim}>{lim}</li>
-            ))}
-          </ul>
-        </NoticeBanner>
-      )}
     </div>
   );
 };

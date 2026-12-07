@@ -32,7 +32,7 @@ import {
   formatTimestamp,
   resolutionLabel,
 } from '../../utils/format';
-import { Badge, Button, EmptyState, ErrorState, KeyValueGrid, LoadingState, NoticeBanner } from '../ui/Primitives';
+import { Badge, Button, EmptyState, ErrorState, KeyValueGrid, LoadingState } from '../ui/Primitives';
 import { CodeViewer } from '../ui/CodeViewer';
 import { ConfigurationHistoryView } from './ConfigurationHistoryView';
 import { WorkloadHardeningTab } from './WorkloadHardeningTab';
@@ -324,10 +324,6 @@ export const WorkloadInspectionPanel: React.FC<WorkloadInspectionPanelProps> = (
             )}
             {commQuery.data && (
               <>
-                <NoticeBanner tone="info">
-                  {commQuery.data.notice} Observed communication is not proof of least-privilege authorization.
-                </NoticeBanner>
-
                 {/* Outbound */}
                 <div className="space-y-1.5">
                   <div className="flex items-center gap-1.5 text-xs font-semibold text-fg">
@@ -568,10 +564,6 @@ export const WorkloadInspectionPanel: React.FC<WorkloadInspectionPanelProps> = (
             )}
             {policiesQuery.data && (
               <>
-                <NoticeBanner tone="warning" title="Candidate Associations Only">
-                  {policiesQuery.data.candidate_association_notice}
-                </NoticeBanner>
-
                 {policiesQuery.data.candidate_policies.length === 0 ? (
                   <EmptyState
                     title="No candidate network policies found"
@@ -622,10 +614,6 @@ export const WorkloadInspectionPanel: React.FC<WorkloadInspectionPanelProps> = (
                     {copiedContext ? 'Copied JSON' : 'Copy Context JSON'}
                   </Button>
                 </div>
-
-                <NoticeBanner tone="info" title="Research Context Bundle (No AI Execution in Phase 5)">
-                  {secCtxQuery.data.aggregated_network_logs.caveat}
-                </NoticeBanner>
 
                 <div className="grid grid-cols-2 gap-2 text-xs">
                   <div className="rounded border border-border p-2.5">

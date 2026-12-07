@@ -3,7 +3,7 @@ import yaml from 'js-yaml';
 import { GitCompare, History } from 'lucide-react';
 import { useResourceHistory } from '../../hooks/useApi';
 import { formatTimestamp } from '../../utils/format';
-import { Badge, Button, EmptyState, ErrorState, LoadingState, NoticeBanner } from '../ui/Primitives';
+import { Badge, Button, EmptyState, ErrorState, LoadingState } from '../ui/Primitives';
 import { CodeViewer } from '../ui/CodeViewer';
 import { DiffViewer } from '../ui/DiffViewer';
 
@@ -85,12 +85,6 @@ export const ConfigurationHistoryView: React.FC<{
 
   return (
     <div className="space-y-3">
-      <NoticeBanner tone="info" title="Opaque Kubernetes Resource Versions">
-        Entries are ordered by collector observation timestamp (newest first). Kubernetes{' '}
-        <code className="font-mono">resourceVersion</code> values are opaque strings and are not assumed to be globally
-        ordered numbers.
-      </NoticeBanner>
-
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-xs font-medium text-fg">
           <History className="h-3.5 w-3.5 text-accent" />

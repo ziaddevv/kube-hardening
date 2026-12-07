@@ -14,7 +14,7 @@ import {
 import { useDashboard } from '../../context/DashboardContext';
 import { useClusterOverview, useClusters, useNamespaces, useSystemStatus } from '../../hooks/useApi';
 import { formatNumber, formatTimestamp, resolutionLabel } from '../../utils/format';
-import { Badge, Card, ErrorState, LoadingState, NoticeBanner } from '../../components/ui/Primitives';
+import { Badge, Card, ErrorState, LoadingState } from '../../components/ui/Primitives';
 
 export const OverviewPage: React.FC = () => {
   const navigate = useNavigate();
@@ -63,21 +63,21 @@ export const OverviewPage: React.FC = () => {
     {
       label: 'Observed External Relationships',
       value: formatNumber(ov.external_relationships),
-      sub: 'Egress/ingress involving reserved:world endpoints',
+      sub: 'External endpoints',
       icon: Globe,
       onClick: () => navigate('/graph?externalOnly=1'),
     },
     {
       label: 'Forwarded Observations',
       value: formatNumber(ov.forwarded_observations),
-      sub: 'Hubble FORWARDED flow observations (not unique sessions)',
+      sub: 'Forwarded flows',
       icon: Activity,
       onClick: () => navigate('/flows?verdict=FORWARDED'),
     },
     {
       label: 'Dropped Observations',
       value: formatNumber(ov.dropped_observations),
-      sub: 'Hubble DROPPED signals (not confirmed security incidents)',
+      sub: 'Dropped flows',
       icon: ShieldAlert,
       tone: ov.dropped_observations > 0 ? 'rose' : 'neutral',
       onClick: () => navigate('/flows?verdict=DROPPED'),
@@ -85,7 +85,7 @@ export const OverviewPage: React.FC = () => {
     {
       label: 'Existing Policy Resources',
       value: formatNumber(ov.existing_policy_count),
-      sub: 'NetworkPolicy / CiliumNetworkPolicy objects in inventory',
+      sub: 'Network policies',
       icon: Shield,
       onClick: () => navigate('/policies'),
     },
@@ -95,12 +95,7 @@ export const OverviewPage: React.FC = () => {
     <div className="mx-auto max-w-7xl space-y-5 p-5">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-semibold tracking-tight text-fg">Cluster Overview</h1>
-          <p className="text-xs text-fg-muted">
-            Observed runtime communication and Kubernetes inventory for <span className="font-mono text-fg">{ov.cluster_id}</span>
-          </p>
-        </div>
+        <h1 className="text-lg font-semibold tracking-tight text-fg">Cluster Overview</h1>
         <div className="flex flex-wrap items-center gap-2">
           <Badge tone={resMeta.tone} title={resMeta.description}>
             Resolution: {resMeta.label}
@@ -154,7 +149,6 @@ export const OverviewPage: React.FC = () => {
               <Layers className="h-4 w-4 text-accent" />
               Active Namespaces ({namespacesQuery.data?.total ?? ov.namespaces.length})
             </div>
-            <span className="text-[11px] text-fg-muted">Click a namespace to open its communication graph</span>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -210,9 +204,6 @@ export const OverviewPage: React.FC = () => {
                   <div className="text-[11px] text-fg-muted">
                     {c.active_workloads} workloads · {c.active_pods} pods · {c.active_policies} policies
                   </div>
-                  <div className="font-mono text-[10px] text-fg-muted">
-                    Latest obs: {formatTimestamp(c.latest_observation)}
-                  </div>
                 </div>
               ))}
             </div>
@@ -249,20 +240,6 @@ export const OverviewPage: React.FC = () => {
           </Card>
         </div>
       </div>
-
-      {/* Explicit Metric Definitions & Telemetry Caveats */}
-      <NoticeBanner tone="info" title="Telemetry Semantics & Caveats">
-        <ul className="list-disc pl-4 space-y-0.5">
-          {ov.caveats.map((c) => (
-            <li key={c}>{c}</li>
-          ))}
-          {Object.entries(ov.count_definitions).map(([k, v]) => (
-            <li key={k}>
-              <span className="font-mono font-medium">{k}</span>: {v}
-            </li>
-          ))}
-        </ul>
-      </NoticeBanner>
     </div>
   );
 };

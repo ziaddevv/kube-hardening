@@ -27,7 +27,6 @@ export const DriftPage: React.FC = () => {
 
   const [baselineNs, setBaselineNs] = useState(namespace || 'boutique');
   const [baselineNotes, setBaselineNotes] = useState('');
-  const [confirmedCloud, setConfirmedCloud] = useState(false);
 
   const baselines = baselinesQuery.data?.baselines ?? [];
   const events = eventsQuery.data?.events ?? [];
@@ -47,18 +46,9 @@ export const DriftPage: React.FC = () => {
   return (
     <div className="mx-auto max-w-7xl space-y-5 p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-lg font-semibold tracking-tight text-fg">Communication Drift Investigation</h1>
-          <p className="text-xs text-fg-muted">
-            Deterministic baseline comparison with user-triggered agentic investigation for newly observed or changed relationships.
-          </p>
-        </div>
+        <h1 className="text-lg font-semibold tracking-tight text-fg">Drift Detection</h1>
         <Badge tone="neutral">{baselines.length} baselines · {events.length} drift events</Badge>
       </div>
-
-      <NoticeBanner tone="info" title="Deterministic Detection & Honest Semantics">
-        Baselines capture <strong>previously observed behavior</strong>, not an automatically authorized allowlist. Drift detection runs deterministically without LLM calls; new communication is neither automatically trusted nor automatically classified as malicious.
-      </NoticeBanner>
 
       {/* Create Baseline Card */}
       <Card className="p-4 space-y-3">
@@ -158,14 +148,6 @@ export const DriftPage: React.FC = () => {
       <Card className="overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2.5">
           <div className="text-xs font-semibold text-fg">Detected Communication Drift Events ({events.length})</div>
-          <label className="flex items-center gap-1.5 text-[11px] text-fg-muted cursor-pointer">
-            <input
-              type="checkbox"
-              checked={confirmedCloud}
-              onChange={(e) => setConfirmedCloud(e.target.checked)}
-            />
-            Confirm cloud LLM submission for drift investigation ({aiStatus?.model || 'gpt-6.2-sol'})
-          </label>
         </div>
 
         {eventsQuery.isLoading ? (
@@ -240,7 +222,6 @@ export const DriftPage: React.FC = () => {
                         <Button
                           variant="primary"
                           disabled={
-                            !confirmedCloud ||
                             !aiStatus?.provider_configured ||
                             !ev.workload_id ||
                             investigateMut.isPending

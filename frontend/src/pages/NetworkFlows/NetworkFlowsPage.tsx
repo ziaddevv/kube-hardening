@@ -81,20 +81,11 @@ export const NetworkFlowsPage: React.FC = () => {
   return (
     <div className="mx-auto max-w-[1600px] space-y-4 p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-lg font-semibold tracking-tight text-fg">Network Flow Explorer</h1>
-          <p className="text-xs text-fg-muted">
-            Individual normalized Hubble observations with server-side pagination and raw sanitized event inspection.
-          </p>
-        </div>
+        <h1 className="text-lg font-semibold tracking-tight text-fg">Network Flows</h1>
         {pagination && (
           <Badge tone="neutral">{formatNumber(pagination.total)} matching observations</Badge>
         )}
       </div>
-
-      <NoticeBanner tone="info">
-        Each row is a single Hubble flow observation (not a unique TCP session or transferred byte count). Missing fields are rendered as <code className="font-mono">—</code>, distinct from numeric <code className="font-mono">0</code>.
-      </NoticeBanner>
 
       {/* Filters */}
       <Card className="flex flex-wrap items-center gap-2 p-3">
