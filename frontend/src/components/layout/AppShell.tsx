@@ -18,6 +18,7 @@ import {
   Play,
   RefreshCw,
   Shield,
+  ShieldCheck,
   Sparkles,
   Sun,
 } from 'lucide-react';
@@ -37,6 +38,7 @@ const NAV_ITEMS = [
   { to: '/rbac', label: 'RBAC', icon: KeyRound, end: false },
   { to: '/audit', label: 'Audit Logs', icon: FileSearch, end: false },
   { to: '/recommendations', label: 'AI Refinements', icon: Sparkles, end: false },
+  { to: '/governance', label: 'Governance', icon: ShieldCheck, end: false },
   { to: '/drift', label: 'Drift Detection', icon: GitBranch, end: false },
   { to: '/health', label: 'System Health', icon: HeartPulse, end: false },
 ] as const;

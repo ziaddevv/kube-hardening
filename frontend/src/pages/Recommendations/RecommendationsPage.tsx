@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { CheckCircle2, Download, Play, RefreshCw, ShieldAlert, Sparkles, X, XCircle } from 'lucide-react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { CheckCircle2, Download, Play, RefreshCw, ShieldAlert, ShieldCheck, Sparkles, X, XCircle } from 'lucide-react';
+import { useValidateRBAC } from '../../hooks/useGovApi';
 import { useDashboard } from '../../context/DashboardContext';
 import {
   useAIStatus,
@@ -111,6 +112,8 @@ export const RecommendationsPage: React.FC = () => {
     autoRefresh,
   );
   const reviewMutation = useUpdateRecommendationReview();
+  const navigate = useNavigate();
+  const validateRBACMutation = useValidateRBAC();
 
   const items = recsQuery.data?.recommendations ?? [];
   const namespaces = namespacesQuery.data?.namespaces ?? [];
@@ -815,7 +818,42 @@ export const RecommendationsPage: React.FC = () => {
 
             {/* Human Review Controls */}
             <div className="rounded-md border border-border bg-surface-subtle/40 p-3 space-y-2.5 text-xs">
-              <div className="font-semibold text-fg">Human Review Decision (Does Not Enforce)</div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-semibold text-fg">Human Review Decision (Does Not Enforce)</div>
+                {selected.security_domain === 'rbac' && selected.proposed_policy_yaml && (
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    disabled={validateRBACMutation.isPending}
+                    onClick={async () => {
+                      const saName =
+                        selected.service_account_name ||
+                        selected.workload_name ||
+                        selected.service_account_id?.split(':').pop() ||
+                        '';
+                      const ns =
+                        selected.service_account_namespace ||
+                        selected.workload_namespace ||
+                        'argus-rbac-test';
+                      const yamlText = selected.proposed_policy_yaml || '';
+                      if (!saName || !yamlText) return;
+                      await validateRBACMutation.mutateAsync({
+                        payload: {
+                          recommendation_id: selected.recommendation_id,
+                          cluster_id: selected.cluster_id,
+                          namespace: ns,
+                          service_account_name: saName,
+                          proposed_policy_yaml: yamlText,
+                        },
+                      });
+                      navigate('/governance');
+                    }}
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                    Validate in Governance
+                  </Button>
+                )}
+              </div>
               <div className="flex flex-wrap gap-2">
                 <select
                   aria-label="Review decision"

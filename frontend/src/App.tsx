@@ -11,6 +11,7 @@ import { PoliciesPage } from './pages/Policies/PoliciesPage';
 import { RBACPage } from './pages/RBAC/RBACPage';
 import { AuditLogsPage } from './pages/AuditLogs/AuditLogsPage';
 import { RecommendationsPage } from './pages/Recommendations/RecommendationsPage';
+import { GovernancePage } from './pages/Governance/GovernancePage';
 import { DriftPage } from './pages/Drift/DriftPage';
 import { SystemHealthPage } from './pages/SystemHealth/SystemHealthPage';
 
@@ -38,6 +39,7 @@ export const App: React.FC = () => (
             <Route path="/rbac" element={<RBACPage />} />
             <Route path="/audit" element={<AuditLogsPage />} />
             <Route path="/recommendations" element={<RecommendationsPage />} />
+            <Route path="/governance" element={<GovernancePage />} />
             <Route path="/drift" element={<DriftPage />} />
             <Route path="/health" element={<SystemHealthPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
