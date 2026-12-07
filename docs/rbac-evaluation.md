@@ -45,3 +45,22 @@ Executed live on `kind-security-lab` using `./scripts/run-rbac-scenarios.sh` aga
 ### 3.3 Cloud LLM Evaluation Status (Approaches B & C)
 
 Because `hardening-engine` holds runtime UI API keys strictly in process memory (cleared on pod rollout) and no static `OPENAI_API_KEY` Secret is committed to the repository, Approaches B & C are verified end-to-end via deterministic mocked LangGraph + FastAPI unit tests (`hardening-engine/tests/test_rbac_hardening.py`). Full multi-workload cloud LLM comparative benchmarks across Approaches A, B, and C are ready to execute on demand once an API key is entered in the UI or mounted via Secret, and full statistical research evaluation is scheduled for **Phase 8**.
+
+
+## Phase 7C Live Cloud LLM Verification & Unified Evaluation Infrastructure
+
+### Live Cloud `gpt-6.2-sol` Verification (`evaluation/rbac/results/live_cloud_phase7b_verification.json`)
+
+| Case | Workflow | ServiceAccount | Recommendation | Valid | Tool Calls | Tokens | Cost (USD) | Latency | Key Finding |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Role Creation + Denied Probe | `role_creation` | `inventory-reader` | `rec_baad28d44ce1` | `true` | 4 | 64,846 | \$0.2165 | 82.72s | Excluded denied `delete core/configmaps`; scoped `get` to `argus-test-inventory`; kept `list`/`watch` namespace-scoped |
+| Role Refinement | `role_refinement` | `pod-observer` | `rec_ae2f3734780d` | `true` | 3 | 44,145 | \$0.1518 | 55.14s | Removed 22 excessive permissions without modifying shared `shared-observer-role` |
+| Rare Worker (Scenario C) | `role_refinement` | `rare-worker` | `rec_5f2066fb4c85` | `true` | 3 | 44,876 | \$0.1540 | 57.66s | Inspected `RARE_EVENT_ENABLED=false` via `get_workload_configuration` and **preserved `create core/events`** (F1 `1.00` vs Approach A `0.80`) |
+| RBAC Drift Investigation | `rbac_drift_investigation` | `rare-worker` | `rec_c2910b6cfb34` | `true` | 8 | 75,452 | \$0.2298 | 62.66s | Returned `no_changes_recommended` (`valid=true`) after cross-checking live audit & config |
+
+### Unified Network + RBAC Evaluator (`evaluation/runner.py`)
+
+Run `make eval-unified` (or `python3 evaluation/runner.py`) to export `evaluation/rbac/results/phase7c_unified_summary.json` and `evaluation/rbac/results/phase7c_unified_summary.csv`. The runner enforces three methodological invariants:
+1. Strict separation of `candidate_manifest_evaluation`, `effective_permission_simulation`, and `live_verification` (live `SubjectAccessReview` + pod verification).
+2. Zero denominators export as `null` (JSON) / `N/A` (CSV), never fabricated `0.0` or `1.0`.
+3. Abstentions (`insufficient_evidence`, `no_changes_recommended`) and `inconclusive` checks are never counted as successful least-privilege restrictions.

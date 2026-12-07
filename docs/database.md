@@ -230,3 +230,20 @@ Migrations in `hardening-engine/migrations/001_ai_hardening_schema.sql` manage s
 | `analysis_tool_calls` | Ordered audit trail of every read-only Argus API tool call (including denied unauthorized tools), sanitized arguments, evidence IDs, and duration. |
 | `communication_baselines` | Explicitly captured runtime observation baselines (`relationships`, `config_versions`, `collection_coverage`) with honest caveat metadata. |
 | `drift_events` | Deterministically detected new/changed relationships, verdict summaries, `misleading_flags`, and links to optional user-triggered investigation runs. |
+
+
+---
+
+## 6. Phase 7C Governance Schema (`argus_gov`)
+
+Owned exclusively by non-superuser role `kube_hardening_gov` (Secret `postgres-gov-credentials`), with `SELECT`-only access on `public` and `argus_ai`, and `REVOKE ALL` on `argus_gov` from `kube_hardening_ai`. Embedded migrations live in `collector/migrations_gov/` (`001_governance_schema.sql`, `002_phase7c_rbac_governance.sql`).
+
+| Table | Purpose |
+| --- | --- |
+| `argus_gov.policy_validations` | Persists 4-stage RBAC/Network validation reports, `manifest_bundle_hash`, `configuration_snapshot_id`, before/after effective permissions, overlapping/remaining excessive permissions, ordered change plans, and baseline SAR results. |
+| `argus_gov.policy_approvals` | Binds human operator decisions (`approved` / `rejected` / `needs_investigation` / `invalidated`) to exact `manifest_bundle_hash` and `resource_versions_snapshot`. |
+| `argus_gov.policy_changes` | Tracks deterministic change records across GitOps commits. |
+| `argus_gov.enforcement_runs` | Records full GitOps enforcement traceability (`git_commit_sha`, `argocd_sync_status`, `baseline_authz_run_id`, `post_authz_run_id`, `app_test_summary`, `bundle_files`, status lifecycle including `interrupted`). |
+| `argus_gov.rollback_runs` | Records non-destructive conflict-checked Git revert commits, Argo CD recovery sync status, and recovery SAR runs. |
+| `argus_gov.rbac_authz_test_runs` & `rbac_authz_test_results` | Persists every live `SubjectAccessReview` batch and per-tuple classification (`TP`/`TN`/`FP`/`FN`/`inconclusive`) plus offline-vs-live `model_matches_live`. |
+| `argus_gov.audit_events` | Append-only governance audit trail (including `auth_denied` events for missing/invalid `X-Argus-Operator-Token`). |
