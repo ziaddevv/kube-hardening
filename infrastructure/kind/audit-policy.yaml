@@ -1,0 +1,82 @@
+# Kubernetes API Server Audit Policy (audit.k8s.io/v1) for Argus Phase 7B.
+#
+# Captures Metadata-level audit events (no request/response bodies) for RBAC
+# observability and least-privilege hardening while bounding noise from
+# high-frequency control-plane health checks and leader-election leases.
+#
+# - omitStages: ["RequestReceived"] prevents duplicate pre-auth records while
+#   preserving ResponseStarted (for long-running watch streams) and
+#   ResponseComplete (final authorization decision + HTTP status).
+# - Denied requests are NEVER dropped by this policy.
+apiVersion: audit.k8s.io/v1
+kind: Policy
+omitStages:
+  - "RequestReceived"
+rules:
+  # 1. Exclude high-volume non-resource health/metrics/discovery probes.
+  - level: None
+    nonResourceURLs:
+      - "/healthz*"
+      - "/readyz*"
+      - "/livez*"
+      - "/metrics"
+      - "/version"
+      - "/openapi*"
+      - "/swagger*"
+
+  # 2. Exclude high-frequency coordination lease heartbeats from core system controllers/nodes.
+  - level: None
+    users:
+      - "system:kube-controller-manager"
+      - "system:kube-scheduler"
+      - "system:apiserver"
+    verbs: ["get", "update", "patch"]
+    resources:
+      - group: "coordination.k8s.io"
+        resources: ["leases"]
+
+  - level: None
+    userGroups: ["system:nodes"]
+    verbs: ["get", "update", "patch"]
+    resources:
+      - group: "coordination.k8s.io"
+        resources: ["leases"]
+
+  # 3. Always capture Metadata for RBAC resource operations and authorization checks.
+  - level: Metadata
+    resources:
+      - group: "rbac.authorization.k8s.io"
+        resources: ["roles", "rolebindings", "clusterroles", "clusterrolebindings"]
+      - group: ""
+        resources: ["serviceaccounts", "serviceaccounts/token"]
+
+  # 4. Always capture Metadata for all Kubernetes ServiceAccounts (including denied requests
+  #    and ResponseStarted watch streams across workload and test namespaces).
+  - level: Metadata
+    userGroups: ["system:serviceaccounts"]
+
+  # 5. Capture Metadata for all requests targeting application, test, and platform namespaces.
+  - level: Metadata
+    namespaces:
+      - "argus-rbac-test"
+      - "boutique"
+      - "kube-hardening"
+      - "default"
+
+  # 6. Exclude remaining noisy read-only watches/gets by node/kubelet/system components
+  #    outside the captured workload namespaces to respect the 2 GiB local storage budget.
+  - level: None
+    users:
+      - "system:kube-proxy"
+      - "system:kube-scheduler"
+      - "system:kube-controller-manager"
+      - "system:apiserver"
+    verbs: ["get", "list", "watch"]
+
+  - level: None
+    userGroups: ["system:nodes"]
+    verbs: ["get", "list", "watch"]
+
+  # 7. Catch-all at Metadata level for any remaining API operations (including mutations
+  #    and admin/user actions) without recording request or response bodies.
+  - level: Metadata
