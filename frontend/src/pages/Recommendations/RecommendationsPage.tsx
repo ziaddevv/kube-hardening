@@ -482,35 +482,35 @@ export const RecommendationsPage: React.FC = () => {
       {selected && (
         <aside
           aria-label="Recommendation details panel"
-          className="flex h-full w-full max-w-[620px] flex-col border-l border-border bg-surface-elevated"
+          className="flex h-full w-full max-w-[620px] shrink-0 flex-col overflow-hidden border-l border-border bg-surface-elevated"
         >
           <div className="flex items-start justify-between gap-2 border-b border-border px-4 py-3">
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-1.5">
-                <Sparkles className="h-4 w-4 text-accent" />
+                <Sparkles className="h-4 w-4 shrink-0 text-accent" />
                 <h2 className="truncate font-mono text-sm font-semibold text-fg">
                   {selected.workload_namespace}/{selected.workload_name || selected.workload_id}
                 </h2>
                 <Badge tone="violet">{selected.workflow}</Badge>
               </div>
-              <div className="mt-0.5 font-mono text-[11px] text-fg-muted">
-                {selected.recommendation_id} · {selected.model_provider}/{selected.model_name} · {selected.prompt_version}
+              <div className="mt-0.5 truncate font-mono text-[11px] text-fg-muted">
+                {selected.recommendation_id} · {selected.model_provider}/{selected.model_name}
               </div>
             </div>
-            <Button variant="ghost" onClick={() => setSelected(null)} aria-label="Close recommendation details">
+            <Button variant="ghost" onClick={() => setSelected(null)} aria-label="Close recommendation details" className="shrink-0">
               <X className="h-4 w-4" />
             </Button>
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto p-4 space-y-4">
+          <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden p-4 space-y-4">
             <div className="space-y-1">
               <div className="text-xs font-semibold text-fg">Summary</div>
-              <p className="text-xs leading-relaxed text-fg">{selected.summary}</p>
+              <p className="text-xs leading-relaxed text-fg break-words">{selected.summary}</p>
             </div>
 
             {/* Preliminary Validation Result */}
             <div className="rounded-md border border-border p-3 space-y-2 text-xs">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-semibold text-fg">Validation</span>
                 <Badge tone={selected.validation_result.valid ? 'emerald' : 'rose'}>
                   {selected.validation_result.valid ? (
@@ -521,13 +521,13 @@ export const RecommendationsPage: React.FC = () => {
                 </Badge>
               </div>
               {selected.validation_result.errors.length > 0 && (
-                <ul className="list-disc pl-4 text-rose-500 space-y-0.5">
-                  {selected.validation_result.errors.map((e, i) => <li key={i}>{e}</li>)}
+                <ul className="list-disc pl-4 text-rose-500 space-y-0.5 break-words">
+                  {selected.validation_result.errors.map((e, i) => <li key={i} className="break-words">{e}</li>)}
                 </ul>
               )}
               {selected.validation_result.warnings.length > 0 && (
-                <ul className="list-disc pl-4 text-amber-500 space-y-0.5">
-                  {selected.validation_result.warnings.map((w, i) => <li key={i}>{w}</li>)}
+                <ul className="list-disc pl-4 text-amber-500 space-y-0.5 break-words">
+                  {selected.validation_result.warnings.map((w, i) => <li key={i} className="break-words">{w}</li>)}
                 </ul>
               )}
             </div>
@@ -588,13 +588,16 @@ export const RecommendationsPage: React.FC = () => {
                 <div className="space-y-1.5">
                   {selected.findings.map((f, idx) => (
                     <div key={idx} className="rounded border border-border p-2.5 text-xs space-y-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-medium text-fg">{f.title}</span>
-                        <Badge tone={f.severity === 'high' ? 'rose' : f.severity === 'medium' ? 'amber' : 'sky'}>
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <span className="min-w-0 flex-1 font-medium text-fg break-words">{f.title}</span>
+                        <Badge
+                          tone={f.severity === 'high' ? 'rose' : f.severity === 'medium' ? 'amber' : 'sky'}
+                          className="shrink-0"
+                        >
                           {f.severity} · {f.category}
                         </Badge>
                       </div>
-                      <p className="text-[11px] text-fg-muted">{f.description}</p>
+                      <p className="text-[11px] leading-relaxed text-fg-muted break-words">{f.description}</p>
                     </div>
                   ))}
                 </div>
@@ -609,9 +612,9 @@ export const RecommendationsPage: React.FC = () => {
                 </div>
                 <div className="divide-y divide-border rounded border border-border text-[11px]">
                   {selected.evidence_references.map((ref, idx) => (
-                    <div key={idx} className="flex items-start justify-between gap-2 px-2.5 py-1.5">
-                      <span className="font-mono text-accent">{ref.ref_id}</span>
-                      <span className="text-right text-fg-muted">{ref.summary}</span>
+                    <div key={idx} className="flex flex-col gap-0.5 px-2.5 py-2">
+                      <span className="font-mono text-accent break-all">{ref.ref_id}</span>
+                      <span className="leading-relaxed text-fg-muted break-words">{ref.summary}</span>
                     </div>
                   ))}
                 </div>
@@ -624,26 +627,26 @@ export const RecommendationsPage: React.FC = () => {
                 {selected.potential_impact.length > 0 && (
                   <div>
                     <div className="font-semibold text-fg flex items-center gap-1">
-                      <ShieldAlert className="h-3.5 w-3.5 text-amber-500" /> Potential Application Impact
+                      <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-amber-500" /> Potential Application Impact
                     </div>
-                    <ul className="mt-1 list-disc pl-4 text-[11px] text-fg-muted space-y-0.5">
-                      {selected.potential_impact.map((x, i) => <li key={i}>{x}</li>)}
+                    <ul className="mt-1 list-disc pl-4 text-[11px] leading-relaxed text-fg-muted space-y-1 break-words">
+                      {selected.potential_impact.map((x, i) => <li key={i} className="break-words">{x}</li>)}
                     </ul>
                   </div>
                 )}
                 {selected.uncertainties.length > 0 && (
                   <div>
                     <div className="font-semibold text-fg">Uncertainties</div>
-                    <ul className="mt-1 list-disc pl-4 text-[11px] text-fg-muted space-y-0.5">
-                      {selected.uncertainties.map((x, i) => <li key={i}>{x}</li>)}
+                    <ul className="mt-1 list-disc pl-4 text-[11px] leading-relaxed text-fg-muted space-y-1 break-words">
+                      {selected.uncertainties.map((x, i) => <li key={i} className="break-words">{x}</li>)}
                     </ul>
                   </div>
                 )}
                 {selected.additional_information_required.length > 0 && (
                   <div>
                     <div className="font-semibold text-fg">Additional Information Required</div>
-                    <ul className="mt-1 list-disc pl-4 text-[11px] text-fg-muted space-y-0.5">
-                      {selected.additional_information_required.map((x, i) => <li key={i}>{x}</li>)}
+                    <ul className="mt-1 list-disc pl-4 text-[11px] leading-relaxed text-fg-muted space-y-1 break-words">
+                      {selected.additional_information_required.map((x, i) => <li key={i} className="break-words">{x}</li>)}
                     </ul>
                   </div>
                 )}

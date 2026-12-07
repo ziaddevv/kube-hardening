@@ -124,12 +124,12 @@ frontend-build: ## Typecheck and build production frontend bundle
 frontend-test: ## Run frontend Vitest unit and component tests
 	cd frontend && npm test
 
-frontend-docker: ## Build frontend Docker image (v0.2.3) and load it into the security-lab kind cluster
-	docker build -t kube-hardening/frontend:v0.2.3 ./frontend
-	@if ! kind load docker-image kube-hardening/frontend:v0.2.3 --name $(KIND_CLUSTER_NAME); then \
+frontend-docker: ## Build frontend Docker image (v0.2.4) and load it into the security-lab kind cluster
+	docker build -t kube-hardening/frontend:v0.2.4 ./frontend
+	@if ! kind load docker-image kube-hardening/frontend:v0.2.4 --name $(KIND_CLUSTER_NAME); then \
 		echo "kind load failed (e.g. kind v0.32 vs containerd config v4); importing via ctr into kind nodes..."; \
 		for node in $$(kind get nodes --name $(KIND_CLUSTER_NAME)); do \
-			docker save kube-hardening/frontend:v0.2.3 | docker exec -i "$$node" ctr --namespace=k8s.io images import --digests -; \
+			docker save kube-hardening/frontend:v0.2.4 | docker exec -i "$$node" ctr --namespace=k8s.io images import --digests -; \
 		done; \
 	fi
 
