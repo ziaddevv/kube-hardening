@@ -267,6 +267,20 @@ type SystemStatusResponse struct {
 	Storage            StorageStatusDetail             `json:"storage"`
 	HistoricalCoverage HistoricalCoverageDetail        `json:"historical_coverage"`
 	HealthCounters24h  aggregation.ANLCollectionHealth `json:"health_counters_24h"`
+	Audit              *AuditStatusDetail              `json:"audit,omitempty"`
+}
+
+type AuditStatusDetail struct {
+	Status                   string     `json:"status"` // "active", "stale", "disconnected", "no_data"
+	LastObservedAuditAt      *time.Time `json:"last_observed_audit_at,omitempty"`
+	SecondsSinceLastAudit    *int64     `json:"seconds_since_last_audit,omitempty"`
+	AuditEventsLastHour      int64      `json:"audit_events_last_hour"`
+	UnnormalizedAuditEvents  int64      `json:"unnormalized_audit_events"`
+	UnaggregatedAuditEvents  int64      `json:"unaggregated_audit_events"`
+	AuditDropped24h          int64      `json:"audit_dropped_24h"`
+	OldestRawAuditAt         *time.Time `json:"oldest_raw_audit_at,omitempty"`
+	OldestNormalizedAuditAt  *time.Time `json:"oldest_normalized_audit_at,omitempty"`
+	OldestAggregatedAuditAt  *time.Time `json:"oldest_aggregated_audit_at,omitempty"`
 }
 
 type CollectionStatusDetail struct {

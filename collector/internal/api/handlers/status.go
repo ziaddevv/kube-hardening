@@ -206,5 +206,49 @@ func (s *Server) HandleStatus(w http.ResponseWriter, r *http.Request) {
 		End:   now,
 	})
 
+	// Phase 7B: Kubernetes audit collection & retention telemetry
+	auditDetail := &apimodels.AuditStatusDetail{Status: "no_data"}
+	var lastAuditObs *time.Time
+	errAudit := s.store.Pool().QueryRow(ctx, `
+		SELECT
+			(SELECT MAX(observed_at) FROM audit_events WHERE cluster_id = $1),
+			(SELECT COUNT(*) FROM audit_events WHERE cluster_id = $1 AND observed_at >= NOW() - INTERVAL '1 hour'),
+			(SELECT COUNT(*) FROM audit_events WHERE cluster_id = $1 AND normalized_at IS NULL),
+			(SELECT COUNT(*) FROM normalized_audit_events WHERE cluster_id = $1 AND aggregated_at IS NULL),
+			(SELECT COALESCE(SUM(count), 0) FROM collection_health WHERE cluster_id = $1 AND event_type = 'audit_batch_dropped' AND recorded_at >= NOW() - INTERVAL '24 hours'),
+			(SELECT MIN(observed_at) FROM audit_events WHERE cluster_id = $1),
+			(SELECT MIN(observed_at) FROM normalized_audit_events WHERE cluster_id = $1),
+			(SELECT MIN(window_start) FROM aggregated_audit_permissions WHERE cluster_id = $1)
+	`, clusterID).Scan(
+		&lastAuditObs,
+		&auditDetail.AuditEventsLastHour,
+		&auditDetail.UnnormalizedAuditEvents,
+		&auditDetail.UnaggregatedAuditEvents,
+		&auditDetail.AuditDropped24h,
+		&auditDetail.OldestRawAuditAt,
+		&auditDetail.OldestNormalizedAuditAt,
+		&auditDetail.OldestAggregatedAuditAt,
+	)
+	if errAudit == nil {
+		if lastAuditObs != nil {
+			t := lastAuditObs.UTC()
+			auditDetail.LastObservedAuditAt = &t
+			age := int64(now.Sub(t).Seconds())
+			if age < 0 {
+				age = 0
+			}
+			auditDetail.SecondsSinceLastAudit = &age
+			switch {
+			case age <= 180:
+				auditDetail.Status = "active"
+			case age <= 900:
+				auditDetail.Status = "stale"
+			default:
+				auditDetail.Status = "disconnected"
+			}
+		}
+		resp.Audit = auditDetail
+	}
+
 	writeJSON(w, r, http.StatusOK, resp, false)
 }

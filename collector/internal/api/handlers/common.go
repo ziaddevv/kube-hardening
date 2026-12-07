@@ -19,6 +19,7 @@ import (
 	"github.com/kube-hardening/collector/internal/aggregation"
 	apimodels "github.com/kube-hardening/collector/internal/api/models"
 	k8scol "github.com/kube-hardening/collector/internal/kubernetes"
+	"github.com/kube-hardening/collector/internal/rbac"
 	"github.com/kube-hardening/collector/internal/securitycontext"
 	"github.com/kube-hardening/collector/internal/storage/postgres"
 )
@@ -38,6 +39,7 @@ const (
 type Server struct {
 	store            *postgres.Store
 	secCtx           *securitycontext.Service
+	rbacSvc          *rbac.Service
 	defaultClusterID string
 	storageBudgetMB  int64
 	storageWarnPct   int
@@ -74,6 +76,7 @@ func NewServer(store *postgres.Store, opts ServerOptions) *Server {
 	return &Server{
 		store:            store,
 		secCtx:           securitycontext.NewService(store),
+		rbacSvc:          rbac.NewService(store),
 		defaultClusterID: opts.DefaultClusterID,
 		storageBudgetMB:  opts.StorageBudgetMB,
 		storageWarnPct:   opts.StorageWarnPct,

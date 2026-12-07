@@ -73,6 +73,22 @@ func NewRouter(store *postgres.Store, opts RouterOptions) http.Handler {
 	mux.HandleFunc("GET /api/v1/policies", srv.HandleListPolicies)
 	mux.HandleFunc("GET /api/v1/policies/{policyId}", srv.HandleGetPolicy)
 
+	// Phase 7B: RBAC inventory, Aggregated Audit Logs, Security Context, and Audit Explorer
+	mux.HandleFunc("GET /api/v1/serviceaccounts", srv.HandleListServiceAccounts)
+	mux.HandleFunc("GET /api/v1/serviceaccounts/{id}", srv.HandleGetServiceAccount)
+	mux.HandleFunc("GET /api/v1/serviceaccounts/{id}/workloads", srv.HandleServiceAccountWorkloads)
+	mux.HandleFunc("GET /api/v1/serviceaccounts/{id}/permissions", srv.HandleServiceAccountPermissions)
+	mux.HandleFunc("GET /api/v1/serviceaccounts/{id}/bindings", srv.HandleServiceAccountBindings)
+	mux.HandleFunc("GET /api/v1/serviceaccounts/{id}/aal", srv.HandleServiceAccountAAL)
+	mux.HandleFunc("GET /api/v1/serviceaccounts/{id}/security-context", srv.HandleServiceAccountSecurityContext)
+	mux.HandleFunc("GET /api/v1/rbac/roles", srv.HandleListRBACRoles)
+	mux.HandleFunc("GET /api/v1/rbac/roles/{id}", srv.HandleGetRBACRole)
+	mux.HandleFunc("GET /api/v1/rbac/bindings", srv.HandleListRBACBindings)
+	mux.HandleFunc("GET /api/v1/rbac/findings", srv.HandleListRBACFindings)
+	mux.HandleFunc("GET /api/v1/audit/events", srv.HandleListAuditEvents)
+	mux.HandleFunc("GET /api/v1/audit/events/{id}", srv.HandleGetAuditEvent)
+	mux.HandleFunc("GET /api/v1/workloads/{workloadId}/rbac", srv.HandleWorkloadRBAC)
+
 	var h http.Handler = mux
 	h = middleware.ReadOnly(h)
 	h = middleware.CORS(opts.AllowedCORSOrigins)(h)
