@@ -92,23 +92,27 @@ def build_hardening_graph(
         wl_name = str(wl.get("name") or "")
         wl_labels: dict[str, str] = dict(wl.get("labels") or {})
 
-        # Collect grounded evidence IDs from initial retrieval
+        # Collect grounded evidence IDs from initial retrieval (both prefixed and bare UIDs/RVs)
         evidence_ids: set[str] = {wid, f"cluster:{cid}", f"health:{cid}"}
         if wl.get("controller_uid"):
-            evidence_ids.add(f"{cid}:{wl['controller_uid']}")
+            cuid = str(wl["controller_uid"])
+            evidence_ids.update({cuid, f"{cid}:{cuid}"})
         for pod in sec_ctx.get("associated_pods") or []:
             if pod.get("uid"):
-                evidence_ids.add(f"pod:{pod['uid']}")
+                puid = str(pod["uid"])
+                evidence_ids.update({f"pod:{puid}", puid, f"{cid}:{puid}"})
         for svc in sec_ctx.get("candidate_services") or []:
             if svc.get("uid"):
-                evidence_ids.add(f"svc:{svc['uid']}")
+                suid = str(svc["uid"])
+                evidence_ids.update({f"svc:{suid}", suid, f"{cid}:{suid}"})
         for pol in sec_ctx.get("candidate_policies") or []:
             if pol.get("uid"):
-                evidence_ids.add(str(pol["uid"]))
-                evidence_ids.add(f"{cid}:{pol['uid']}")
+                pol_uid = str(pol["uid"])
+                evidence_ids.update({f"policy:{pol_uid}", pol_uid, f"{cid}:{pol_uid}"})
         for hist in sec_ctx.get("configuration_history") or []:
             if hist.get("resource_version"):
-                evidence_ids.add(f"rv:{hist['resource_version']}")
+                rv = str(hist["resource_version"])
+                evidence_ids.update({f"rv:{rv}", rv})
 
         anl = sec_ctx.get("aggregated_network_logs") or {}
         observed_dns: set[str] = set()

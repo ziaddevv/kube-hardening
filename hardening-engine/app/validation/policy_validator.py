@@ -229,6 +229,34 @@ def compute_policy_diff(original_yaml: str | None, proposed_yaml: str | None) ->
     return diff or None
 
 
+_KNOWN_EVIDENCE_PREFIXES = ("svc:", "pod:", "policy:", "rv:", "flow:")
+
+
+def _expand_evidence_aliases(ids: set[str]) -> set[str]:
+    """Allow matching equivalent prefixed/bare resource IDs (e.g. svc:<uid> <-> <uid>)
+    without weakening rejection of fabricated or unretrieved identifiers."""
+    expanded = set(ids)
+    for item in ids:
+        for prefix in _KNOWN_EVIDENCE_PREFIXES:
+            if item.startswith(prefix) and len(item) > len(prefix):
+                expanded.add(item[len(prefix) :])
+        # Also allow bare UID when <cluster_id>:<uuid> was retrieved
+        if ":" in item and not item.startswith(("k8s:", "infra:", "host:", "ext-ip:", "ext-dns:", "wl:")):
+            _, tail = item.split(":", 1)
+            if len(tail) >= 8:
+                expanded.add(tail)
+    return expanded
+
+
+def _is_evidence_grounded(ref_id: str, grounded_ids: set[str]) -> bool:
+    if ref_id in grounded_ids:
+        return True
+    for prefix in _KNOWN_EVIDENCE_PREFIXES:
+        if ref_id.startswith(prefix) and ref_id[len(prefix) :] in grounded_ids:
+            return True
+    return False
+
+
 def validate_recommendation(
     *,
     output: StructuredLLMOutput,
@@ -255,10 +283,11 @@ def validate_recommendation(
             warnings.append(msg)
 
     # 1. Evidence reference grounding (reject fabricated evidence identifiers)
+    grounded_ids = _expand_evidence_aliases(retrieved_evidence_ids)
     ungrounded = [
         ref.ref_id
         for ref in output.evidence_references
-        if ref.ref_id not in retrieved_evidence_ids
+        if not _is_evidence_grounded(ref.ref_id, grounded_ids)
     ]
     if not output.evidence_references:
         add_check(

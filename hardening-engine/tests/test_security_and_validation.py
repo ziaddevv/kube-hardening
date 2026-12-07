@@ -183,3 +183,69 @@ def test_validator_rejects_empty_selector_and_unrelated_workload_selector():
     )
     assert val.valid is False
     assert any("do not match the actual target workload labels" in e for e in val.errors)
+
+
+def test_validator_matches_prefixed_and_bare_service_uids_while_rejecting_fabricated_uids():
+    out = StructuredLLMOutput(
+        analysis_status="recommendation_generated",
+        summary="Valid checkout policy citing bare Service UID alongside prefixed workload ID.",
+        policy_kind="NetworkPolicy",
+        target_pod_selector={"app": "checkoutservice"},
+        policy_types=["Ingress"],
+        proposed_ingress_rules=[
+            StructuredPolicyRule(
+                direction="ingress",
+                peers=[PeerSelectorSpec(peer_type="pod_selector", pod_labels={"app": "frontend"})],
+                ports=[PortSpec(protocol="TCP", port=5050)],
+                rationale="Observed frontend ingress",
+            )
+        ],
+        evidence_references=[
+            EvidenceReference(ref_type="workload", ref_id="wl:319", summary="checkoutservice"),
+            EvidenceReference(
+                ref_type="service",
+                ref_id="c0d6ca1e-a235-4b6e-8058-eb6115c0c5d3",
+                summary="Email Service UID cited without svc: prefix",
+            ),
+            EvidenceReference(
+                ref_type="resource_version",
+                ref_id="1910",
+                summary="Resource version cited without rv: prefix",
+            ),
+        ],
+    )
+    manifest, manifest_yaml = build_policy_manifest(out, namespace="boutique", workload_name="checkoutservice")
+    val = validate_recommendation(
+        output=out,
+        manifest=manifest,
+        manifest_yaml=manifest_yaml,
+        target_namespace="boutique",
+        target_workload_labels={"app": "checkoutservice"},
+        retrieved_evidence_ids={
+            "wl:319",
+            "svc:c0d6ca1e-a235-4b6e-8058-eb6115c0c5d3",
+            "rv:1910",
+        },
+        observed_dns_names=set(),
+        observed_dns_egress=False,
+        collection_degraded=False,
+    )
+    assert val.valid is True, f"Unexpected errors: {val.errors}"
+
+    # Still rejects a genuinely fabricated UUID
+    out.evidence_references.append(
+        EvidenceReference(ref_type="service", ref_id="00000000-dead-beef-0000-000000000000", summary="Fake")
+    )
+    val_bad = validate_recommendation(
+        output=out,
+        manifest=manifest,
+        manifest_yaml=manifest_yaml,
+        target_namespace="boutique",
+        target_workload_labels={"app": "checkoutservice"},
+        retrieved_evidence_ids={"wl:319", "svc:c0d6ca1e-a235-4b6e-8058-eb6115c0c5d3", "rv:1910"},
+        observed_dns_names=set(),
+        observed_dns_egress=False,
+        collection_degraded=False,
+    )
+    assert val_bad.valid is False
+    assert any("00000000-dead-beef-0000-000000000000" in e for e in val_bad.errors)

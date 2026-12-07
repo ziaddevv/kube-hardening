@@ -129,20 +129,45 @@ def _extract_evidence_from_payload(payload: Any, fallback_id: str) -> list[str]:
         for f in payload["flows"][:30]:
             if isinstance(f, dict) and f.get("id") is not None:
                 refs.append(f"flow:{f['id']}")
+    if isinstance(payload.get("nodes"), list):
+        for n in payload["nodes"][:50]:
+            if isinstance(n, dict):
+                if n.get("id"):
+                    refs.append(str(n["id"]))
+                if n.get("workload_id"):
+                    refs.append(str(n["workload_id"]))
+    if isinstance(payload.get("pods"), list):
+        for p in payload["pods"][:30]:
+            if isinstance(p, dict) and p.get("uid"):
+                uid = str(p["uid"])
+                refs.extend([f"pod:{uid}", uid])
+    if isinstance(payload.get("candidate_services"), list):
+        for s in payload["candidate_services"][:30]:
+            if isinstance(s, dict) and s.get("uid"):
+                uid = str(s["uid"])
+                refs.extend([f"svc:{uid}", uid])
     if isinstance(payload.get("policies"), list):
         for p in payload["policies"][:30]:
-            if isinstance(p, dict) and p.get("id"):
-                refs.append(str(p["id"]))
+            if isinstance(p, dict):
+                if p.get("id"):
+                    refs.append(str(p["id"]))
+                if p.get("uid"):
+                    uid = str(p["uid"])
+                    refs.extend([f"policy:{uid}", uid])
     if isinstance(payload.get("candidate_policies"), list):
         for p in payload["candidate_policies"][:30]:
             if isinstance(p, dict) and p.get("uid"):
-                refs.append(str(p["uid"]))
+                uid = str(p["uid"])
+                refs.extend([f"policy:{uid}", uid])
     if isinstance(payload.get("history"), list):
         for h in payload["history"][:20]:
             if isinstance(h, dict) and h.get("resource_version"):
-                refs.append(f"rv:{h['resource_version']}")
+                rv = str(h["resource_version"])
+                refs.extend([f"rv:{rv}", rv])
     if payload.get("id"):
         refs.append(str(payload["id"]))
+    if payload.get("uid"):
+        refs.append(str(payload["uid"]))
     # Deduplicate preserving order
     seen: set[str] = set()
     deduped: list[str] = []
@@ -199,20 +224,30 @@ class ArgusToolRegistry:
             res = data.get("resource") or {}
             if res.get("id"):
                 refs.append(str(res["id"]))
+            if res.get("uid"):
+                uid = str(res["uid"])
+                refs.extend([uid, f"{cid}:{uid}"])
             if res.get("resource_version"):
-                refs.append(f"rv:{res['resource_version']}")
+                rv = str(res["resource_version"])
+                refs.extend([f"rv:{rv}", rv])
             return data, refs, f"configuration for {a.workload_id}"
 
         async def get_workload_pods(a: WorkloadIDOnlyArgs):
             data = await c.get_workload_pods(a.workload_id)
-            refs = [a.workload_id] + [f"pod:{p.get('uid')}" for p in data.get("pods", [])[:20] if p.get("uid")]
+            refs = [a.workload_id]
+            for p in data.get("pods", [])[:20]:
+                if p.get("uid"):
+                    uid = str(p["uid"])
+                    refs.extend([f"pod:{uid}", uid, f"{cid}:{uid}"])
             return data, refs, f"{data.get('total', 0)} pods"
 
         async def get_workload_services(a: WorkloadIDOnlyArgs):
             data = await c.get_workload_services(a.workload_id)
-            refs = [a.workload_id] + [
-                f"svc:{s.get('uid')}" for s in data.get("candidate_services", [])[:20] if s.get("uid")
-            ]
+            refs = [a.workload_id]
+            for s in data.get("candidate_services", [])[:20]:
+                if s.get("uid"):
+                    uid = str(s["uid"])
+                    refs.extend([f"svc:{uid}", uid, f"{cid}:{uid}"])
             return data, refs, f"{data.get('total', 0)} candidate services"
 
         async def get_resource_history(a: ResourceHistoryArgs):
