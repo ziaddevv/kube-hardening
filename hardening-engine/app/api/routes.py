@@ -9,13 +9,16 @@ from app.schemas.models import (
     AIStatusResponse,
     CreateAnalysisRequest,
     CreateBaselineRequest,
+    CreateRBACBaselineRequest,
     DriftCheckRequest,
+    RBACDriftCheckRequest,
     SetCredentialsRequest,
     UpdateReviewRequest,
 )
 from app.services.analysis_manager import DuplicateAnalysisError
 from app.services.argus_client import ArgusAPIError
 from app.workflows.drift import create_communication_baseline, run_drift_check
+from app.workflows.rbac_drift import create_rbac_baseline, run_rbac_drift_check
 
 router = APIRouter()
 
@@ -185,12 +188,21 @@ async def create_analysis(req: CreateAnalysisRequest, request: Request) -> dict[
 async def list_analyses(
     request: Request,
     cluster_id: str | None = Query(default=None),
+    security_domain: str | None = Query(default=None),
     workload_id: str | None = Query(default=None),
+    service_account_id: str | None = Query(default=None),
     workflow: str | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=100),
 ) -> dict[str, Any]:
     _, repo, _, _, _ = _deps(request)
-    runs = repo.list_analysis_runs(cluster_id=cluster_id, workload_id=workload_id, workflow=workflow, limit=limit)
+    runs = repo.list_analysis_runs(
+        cluster_id=cluster_id,
+        security_domain=security_domain,
+        workload_id=workload_id,
+        service_account_id=service_account_id,
+        workflow=workflow,
+        limit=limit,
+    )
     return {"analyses": [r.model_dump(mode="json") for r in runs], "total": len(runs)}
 
 
@@ -207,7 +219,9 @@ async def get_analysis(analysis_id: str, request: Request) -> dict[str, Any]:
 async def list_recommendations(
     request: Request,
     cluster_id: str | None = Query(default=None),
+    security_domain: str | None = Query(default=None),
     workload_id: str | None = Query(default=None),
+    service_account_id: str | None = Query(default=None),
     workflow: str | None = Query(default=None),
     review_status: str | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=100),
@@ -215,7 +229,9 @@ async def list_recommendations(
     _, repo, _, _, _ = _deps(request)
     recs = repo.list_recommendations(
         cluster_id=cluster_id,
+        security_domain=security_domain,
         workload_id=workload_id,
+        service_account_id=service_account_id,
         workflow=workflow,
         review_status=review_status,
         limit=limit,
@@ -314,6 +330,70 @@ async def list_drift_events(
         cluster_id=cluster_id,
         namespace=namespace,
         baseline_id=baseline_id,
+        limit=limit,
+    )
+    return {"events": [e.model_dump(mode="json") for e in events], "total": len(events)}
+
+
+# ---- Phase 7B: RBAC Baselines & RBAC Drift Endpoints ----
+
+
+@router.post("/api/v1/ai/rbac/baselines", status_code=status.HTTP_201_CREATED)
+async def create_rbac_baseline_endpoint(req: CreateRBACBaselineRequest, request: Request) -> dict[str, Any]:
+    _, repo, argus_client, _, _ = _deps(request)
+    try:
+        baseline = await create_rbac_baseline(req=req, argus_client=argus_client, repo=repo)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"code": "invalid_request", "message": str(exc)}) from exc
+    except ArgusAPIError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail={"code": "argus_api_error", "message": str(exc)}) from exc
+    return {"baseline": baseline.model_dump(mode="json")}
+
+
+@router.get("/api/v1/ai/rbac/baselines")
+async def list_rbac_baselines_endpoint(
+    request: Request,
+    cluster_id: str | None = Query(default=None),
+    namespace: str | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=100),
+) -> dict[str, Any]:
+    _, repo, _, _, _ = _deps(request)
+    items = repo.list_rbac_baselines(cluster_id=cluster_id, namespace=namespace, limit=limit)
+    return {"baselines": [b.model_dump(mode="json") for b in items], "total": len(items)}
+
+
+@router.post("/api/v1/ai/rbac/drift/check")
+async def check_rbac_drift_endpoint(req: RBACDriftCheckRequest, request: Request) -> dict[str, Any]:
+    _, repo, argus_client, _, _ = _deps(request)
+    try:
+        events = await run_rbac_drift_check(req=req, argus_client=argus_client, repo=repo)
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"code": "baseline_not_found", "message": str(exc)}) from exc
+    except ArgusAPIError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail={"code": "argus_api_error", "message": str(exc)}) from exc
+    return {
+        "baseline_id": req.baseline_id,
+        "detected_count": len(events),
+        "events": [e.model_dump(mode="json") for e in events],
+        "notice": "RBAC drift events are detected deterministically from audit usage and RBAC inventory changes. New or denied API requests are never automatically granted.",
+    }
+
+
+@router.get("/api/v1/ai/rbac/drift/events")
+async def list_rbac_drift_events_endpoint(
+    request: Request,
+    cluster_id: str | None = Query(default=None),
+    namespace: str | None = Query(default=None),
+    baseline_id: str | None = Query(default=None),
+    drift_category: str | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=200),
+) -> dict[str, Any]:
+    _, repo, _, _, _ = _deps(request)
+    events = repo.list_rbac_drift_events(
+        cluster_id=cluster_id,
+        namespace=namespace,
+        baseline_id=baseline_id,
+        drift_category=drift_category,
         limit=limit,
     )
     return {"events": [e.model_dump(mode="json") for e in events], "total": len(events)}

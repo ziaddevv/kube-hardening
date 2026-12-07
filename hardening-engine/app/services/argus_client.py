@@ -221,3 +221,161 @@ class ArgusAPIClient:
 
     async def get_network_policy(self, policy_id: str) -> dict[str, Any]:
         return await self._get_json(f"/api/v1/policies/{quote(policy_id, safe='')}")
+
+    # ---- Phase 7B: Read-Only RBAC & Audit Endpoints ----
+
+    async def list_service_accounts(
+        self,
+        cluster_id: str,
+        namespace: str | None = None,
+        search: str | None = None,
+        window: ObservationWindowInput | dict[str, Any] | None = None,
+        limit: int = 100,
+    ) -> dict[str, Any]:
+        params = self._window_params(window)
+        params.update(
+            {
+                "cluster_id": cluster_id,
+                "namespace": namespace,
+                "search": search,
+                "limit": min(max(limit, 1), 200),
+            }
+        )
+        return await self._get_json("/api/v1/serviceaccounts", params)
+
+    async def get_service_account(
+        self,
+        service_account_id: str,
+        window: ObservationWindowInput | dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        return await self._get_json(
+            f"/api/v1/serviceaccounts/{quote(service_account_id, safe='')}",
+            self._window_params(window),
+        )
+
+    async def get_service_account_workloads(self, service_account_id: str) -> dict[str, Any]:
+        return await self._get_json(f"/api/v1/serviceaccounts/{quote(service_account_id, safe='')}/workloads")
+
+    async def get_service_account_permissions(self, service_account_id: str) -> dict[str, Any]:
+        return await self._get_json(f"/api/v1/serviceaccounts/{quote(service_account_id, safe='')}/permissions")
+
+    async def get_service_account_bindings(self, service_account_id: str) -> dict[str, Any]:
+        return await self._get_json(f"/api/v1/serviceaccounts/{quote(service_account_id, safe='')}/bindings")
+
+    async def get_service_account_aal(
+        self,
+        service_account_id: str,
+        window: ObservationWindowInput | dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        return await self._get_json(
+            f"/api/v1/serviceaccounts/{quote(service_account_id, safe='')}/aal",
+            self._window_params(window),
+        )
+
+    async def get_service_account_security_context(
+        self,
+        service_account_id: str,
+        window: ObservationWindowInput | dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        return await self._get_json(
+            f"/api/v1/serviceaccounts/{quote(service_account_id, safe='')}/security-context",
+            self._window_params(window),
+        )
+
+    async def list_rbac_roles(
+        self,
+        cluster_id: str,
+        namespace: str | None = None,
+        kind: str | None = None,
+        search: str | None = None,
+        include_system: bool = False,
+    ) -> dict[str, Any]:
+        return await self._get_json(
+            "/api/v1/rbac/roles",
+            {
+                "cluster_id": cluster_id,
+                "namespace": namespace,
+                "kind": kind,
+                "search": search,
+                "include_system": str(include_system).lower(),
+            },
+        )
+
+    async def get_rbac_role(self, role_id: str) -> dict[str, Any]:
+        return await self._get_json(f"/api/v1/rbac/roles/{quote(role_id, safe='')}")
+
+    async def list_rbac_bindings(
+        self,
+        cluster_id: str,
+        namespace: str | None = None,
+        kind: str | None = None,
+        search: str | None = None,
+        include_system: bool = False,
+    ) -> dict[str, Any]:
+        return await self._get_json(
+            "/api/v1/rbac/bindings",
+            {
+                "cluster_id": cluster_id,
+                "namespace": namespace,
+                "kind": kind,
+                "search": search,
+                "include_system": str(include_system).lower(),
+            },
+        )
+
+    async def list_rbac_findings(
+        self,
+        cluster_id: str,
+        namespace: str | None = None,
+        severity: str | None = None,
+        window: ObservationWindowInput | dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        params = self._window_params(window)
+        params.update(
+            {
+                "cluster_id": cluster_id,
+                "namespace": namespace,
+                "severity": severity,
+            }
+        )
+        return await self._get_json("/api/v1/rbac/findings", params)
+
+    async def list_audit_events(
+        self,
+        cluster_id: str,
+        namespace: str | None = None,
+        service_account: str | None = None,
+        resource: str | None = None,
+        verb: str | None = None,
+        decision: str | None = None,
+        search: str | None = None,
+        window: ObservationWindowInput | dict[str, Any] | None = None,
+        limit: int = 25,
+    ) -> dict[str, Any]:
+        params = self._window_params(window)
+        params.update(
+            {
+                "cluster_id": cluster_id,
+                "namespace": namespace,
+                "service_account": service_account,
+                "resource": resource,
+                "verb": verb,
+                "decision": decision,
+                "search": search,
+                "limit": min(max(limit, 1), 100),
+            }
+        )
+        return await self._get_json("/api/v1/audit/events", params)
+
+    async def get_audit_event(self, event_id: int) -> dict[str, Any]:
+        return await self._get_json(f"/api/v1/audit/events/{event_id}")
+
+    async def get_workload_rbac(
+        self,
+        workload_id: str,
+        window: ObservationWindowInput | dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        return await self._get_json(
+            f"/api/v1/workloads/{quote(workload_id, safe='')}/rbac",
+            self._window_params(window),
+        )

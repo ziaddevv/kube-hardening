@@ -83,6 +83,34 @@ class EmptyArgs(BaseModel):
     pass
 
 
+# ---- Phase 7B: Validated Input Schemas for 11 Read-Only RBAC Tools ----
+
+
+class ServiceAccountIDWindowArgs(BaseModel):
+    service_account_id: str = Field(min_length=3, max_length=256)
+    window: str | None = Field(default="1h", max_length=32)
+
+
+class ServiceAccountIDOnlyArgs(BaseModel):
+    service_account_id: str = Field(min_length=3, max_length=256)
+
+
+class RBACFindingsArgs(BaseModel):
+    namespace: str | None = Field(default=None, max_length=128)
+    severity: str | None = Field(default=None, pattern=r"^(info|low|medium|high|critical)$")
+    window: str | None = Field(default="1h", max_length=32)
+
+
+class AuditEventsArgs(BaseModel):
+    namespace: str | None = Field(default=None, max_length=128)
+    service_account: str | None = Field(default=None, max_length=128)
+    resource: str | None = Field(default=None, max_length=128)
+    verb: str | None = Field(default=None, max_length=32)
+    decision: str | None = Field(default=None, pattern=r"^(allowed|denied|unknown)$")
+    window: str | None = Field(default="1h", max_length=32)
+    limit: int = Field(default=20, ge=1, le=40)
+
+
 @dataclass
 class ToolExecutionResult:
     tool_name: str
@@ -101,6 +129,7 @@ class ToolSpec:
     description: str
     args_model: type[BaseModel]
     handler: Callable[[BaseModel], Awaitable[tuple[Any, list[str], str]]]
+    domain: str = "network"  # "network" | "rbac" | "shared"
 
 
 def _extract_evidence_from_payload(payload: Any, fallback_id: str) -> list[str]:
@@ -111,8 +140,11 @@ def _extract_evidence_from_payload(payload: Any, fallback_id: str) -> list[str]:
         refs.append(str(payload["workload"]["id"]))
     if isinstance(payload.get("workloads"), list):
         for w in payload["workloads"][:30]:
-            if isinstance(w, dict) and w.get("id"):
-                refs.append(str(w["id"]))
+            if isinstance(w, dict):
+                if w.get("id"):
+                    refs.append(str(w["id"]))
+                if w.get("workload_id"):
+                    refs.append(str(w["workload_id"]))
     if isinstance(payload.get("edges"), list):
         for e in payload["edges"][:50]:
             if isinstance(e, dict) and e.get("id"):
@@ -164,11 +196,53 @@ def _extract_evidence_from_payload(payload: Any, fallback_id: str) -> list[str]:
             if isinstance(h, dict) and h.get("resource_version"):
                 rv = str(h["resource_version"])
                 refs.extend([f"rv:{rv}", rv])
+    # Phase 7B RBAC & Audit evidence ID extraction
+    for sa_key in ("service_account", "identity"):
+        sa_obj = payload.get(sa_key)
+        if isinstance(sa_obj, dict) and sa_obj.get("id"):
+            sid = str(sa_obj["id"])
+            refs.extend([sid, f"sa:{sid}"])
+    if payload.get("service_account_id"):
+        sid = str(payload["service_account_id"])
+        refs.extend([sid, f"sa:{sid}"])
+    for role_list_key in ("roles",):
+        if isinstance(payload.get(role_list_key), list):
+            for r in payload[role_list_key][:30]:
+                if isinstance(r, dict):
+                    if r.get("id"):
+                        refs.extend([str(r["id"]), f"role:{r['id']}"])
+                    if r.get("uid"):
+                        refs.extend([str(r["uid"]), f"role:{r['uid']}"])
+    if isinstance(payload.get("bindings"), list):
+        for b in payload["bindings"][:30]:
+            if isinstance(b, dict):
+                if b.get("id"):
+                    refs.extend([str(b["id"]), f"binding:{b['id']}"])
+                if b.get("uid"):
+                    refs.extend([str(b["uid"]), f"binding:{b['uid']}"])
+    if isinstance(payload.get("findings"), list):
+        for f in payload["findings"][:30]:
+            if isinstance(f, dict) and f.get("id"):
+                refs.extend([str(f["id"]), f"finding:{f['id']}"])
+    if isinstance(payload.get("events"), list):
+        for ev in payload["events"][:30]:
+            if isinstance(ev, dict):
+                if ev.get("id") is not None:
+                    refs.append(f"audit:{ev['id']}")
+                if ev.get("audit_id"):
+                    refs.append(str(ev["audit_id"]))
+    if isinstance(payload.get("operations"), list):
+        for op in payload["operations"][:40]:
+            if isinstance(op, dict) and op.get("resource") and op.get("verb"):
+                res = str(op["resource"])
+                sub = str(op.get("subresource") or "")
+                full_res = f"{res}/{sub}" if sub and "/" not in res else res
+                refs.append(f"op:{op['verb']}:{full_res}")
     if payload.get("id"):
         refs.append(str(payload["id"]))
     if payload.get("uid"):
         refs.append(str(payload["uid"]))
-    # Deduplicate preserving order
+
     seen: set[str] = set()
     deduped: list[str] = []
     for r in refs:
@@ -200,9 +274,19 @@ class ArgusToolRegistry:
             return {"window": w}
         return self._default_window
 
+    def _check_cluster_scope(self, identifier: str, label: str) -> None:
+        parts = identifier.split(":")
+        # Accept either <cluster>:<rest> matching self._cluster_id, or <ns>:<name> (2 parts) or bare UID
+        if len(parts) >= 3 and parts[0] != self._cluster_id:
+            raise ArgusAPIError(403, f"Cross-cluster {label} access denied (expected cluster {self._cluster_id}).")
+        if len(parts) == 2 and parts[0] not in ("wl", "sa") and len(parts[1]) >= 20 and parts[0] != self._cluster_id:
+            raise ArgusAPIError(403, f"Cross-cluster {label} access denied (expected cluster {self._cluster_id}).")
+
     def _build_tools(self) -> dict[str, ToolSpec]:
         c = self._client
         cid = self._cluster_id
+
+        # ---- Network Tools (Phase 6 — 19 tools) ----
 
         async def list_namespaces(_: ListNamespacesArgs):
             data = await c.list_namespaces(cid)
@@ -251,7 +335,6 @@ class ArgusToolRegistry:
             return data, refs, f"{data.get('total', 0)} candidate services"
 
         async def get_resource_history(a: ResourceHistoryArgs):
-            # Enforce cluster scope: resource_id must either match this cluster or be unqualified UID
             if ":" in a.resource_id and not a.resource_id.startswith(f"{cid}:"):
                 raise ArgusAPIError(403, f"Cross-cluster resource access denied (expected cluster {cid}).")
             data = await c.get_resource_history(a.resource_id, limit=a.limit)
@@ -346,26 +429,128 @@ class ArgusToolRegistry:
             }
             return slim, [f"coverage:{cid}"], "historical observation coverage"
 
+        # ---- Phase 7B: 11 Read-Only RBAC & Audit Tools ----
+
+        async def get_service_account(a: ServiceAccountIDWindowArgs):
+            self._check_cluster_scope(a.service_account_id, "service account")
+            data = await c.get_service_account(a.service_account_id, self._window_arg(a.window))
+            refs = _extract_evidence_from_payload(data, a.service_account_id)
+            return data, refs, f"service account {a.service_account_id}"
+
+        async def get_service_account_workloads(a: ServiceAccountIDOnlyArgs):
+            self._check_cluster_scope(a.service_account_id, "service account")
+            data = await c.get_service_account_workloads(a.service_account_id)
+            refs = _extract_evidence_from_payload(data, a.service_account_id)
+            return data, refs, f"{data.get('total', 0)} associated workloads"
+
+        async def get_service_account_roles(a: ServiceAccountIDOnlyArgs):
+            self._check_cluster_scope(a.service_account_id, "service account")
+            data = await c.get_service_account_bindings(a.service_account_id)
+            slim = {
+                "service_account_id": data.get("service_account_id"),
+                "roles": data.get("roles") or [],
+                "total_roles": data.get("total_roles", 0),
+            }
+            refs = _extract_evidence_from_payload(slim, a.service_account_id)
+            return slim, refs, f"{slim['total_roles']} bound roles"
+
+        async def get_service_account_bindings(a: ServiceAccountIDOnlyArgs):
+            self._check_cluster_scope(a.service_account_id, "service account")
+            data = await c.get_service_account_bindings(a.service_account_id)
+            refs = _extract_evidence_from_payload(data, a.service_account_id)
+            return data, refs, f"{data.get('total_bindings', 0)} bindings"
+
+        async def get_granted_permissions(a: ServiceAccountIDOnlyArgs):
+            self._check_cluster_scope(a.service_account_id, "service account")
+            data = await c.get_service_account_permissions(a.service_account_id)
+            refs = _extract_evidence_from_payload(data, a.service_account_id)
+            return data, refs, f"{len(data.get('granted_permissions', []))} granted permissions"
+
+        async def get_aggregated_audit_logs(a: ServiceAccountIDWindowArgs):
+            self._check_cluster_scope(a.service_account_id, "service account")
+            data = await c.get_service_account_aal(a.service_account_id, self._window_arg(a.window))
+            refs = _extract_evidence_from_payload(data, a.service_account_id)
+            return data, refs, f"{len(data.get('operations', []))} aggregated operations"
+
+        async def get_rbac_security_context(a: ServiceAccountIDWindowArgs):
+            self._check_cluster_scope(a.service_account_id, "service account")
+            data = await c.get_service_account_security_context(a.service_account_id, self._window_arg(a.window))
+            refs = _extract_evidence_from_payload(data, a.service_account_id)
+            return data, refs, f"RBAC security context for {a.service_account_id}"
+
+        async def get_rbac_configuration_history(a: ResourceHistoryArgs):
+            if ":" in a.resource_id and not a.resource_id.startswith(f"{cid}:"):
+                raise ArgusAPIError(403, f"Cross-cluster RBAC history access denied (expected cluster {cid}).")
+            data = await c.get_resource_history(a.resource_id, limit=a.limit)
+            refs = _extract_evidence_from_payload(data, a.resource_id)
+            return data, refs, f"{len(data.get('history', []))} RBAC history versions"
+
+        async def get_rbac_findings(a: RBACFindingsArgs):
+            data = await c.list_rbac_findings(
+                cid,
+                namespace=a.namespace,
+                severity=a.severity,
+                window=self._window_arg(a.window),
+            )
+            refs = _extract_evidence_from_payload(data, f"rbac-findings:{a.namespace or 'all'}")
+            return data, refs, f"{data.get('total', 0)} RBAC findings"
+
+        async def get_audit_events(a: AuditEventsArgs):
+            data = await c.list_audit_events(
+                cid,
+                namespace=a.namespace,
+                service_account=a.service_account,
+                resource=a.resource,
+                verb=a.verb,
+                decision=a.decision,
+                window=self._window_arg(a.window),
+                limit=a.limit,
+            )
+            refs = _extract_evidence_from_payload(data, f"audit:{a.namespace or 'all'}")
+            return data, refs, f"{len(data.get('events', []))} audit events"
+
+        async def get_audit_collection_health(_: EmptyArgs):
+            data = await c.get_status(cid)
+            slim = {
+                "cluster_id": data.get("cluster_id"),
+                "audit": data.get("audit"),
+                "inventory": data.get("inventory"),
+            }
+            return slim, [f"audit-health:{cid}"], f"audit={(slim.get('audit') or {}).get('status', 'unknown')}"
+
         specs = [
-            ToolSpec("list_namespaces", "List active namespaces and workload/policy counts in the target cluster.", ListNamespacesArgs, list_namespaces),
-            ToolSpec("list_workloads", "List logical Kubernetes workloads (with stable wl:<id> IDs and labels) in a namespace.", ListWorkloadsArgs, list_workloads),
-            ToolSpec("get_workload_details", "Get workload metadata, labels, associated pods, candidate services, and traffic summary.", WorkloadIDWindowArgs, get_workload_details),
-            ToolSpec("get_workload_configuration", "Get the sanitized Kubernetes controller manifest (ports, env hints, labels, selectors) for a workload.", WorkloadIDOnlyArgs, get_workload_configuration),
-            ToolSpec("get_workload_pods", "List Pods owned by a workload with container images, ports, and security contexts.", WorkloadIDOnlyArgs, get_workload_pods),
-            ToolSpec("get_workload_services", "List Kubernetes Services whose selectors match the workload.", WorkloadIDOnlyArgs, get_workload_services),
-            ToolSpec("get_resource_history", "Inspect historical SNAPSHOT/ADDED/MODIFIED/DELETED configuration versions for a resource ID (<cluster>:<uid>).", ResourceHistoryArgs, get_resource_history),
-            ToolSpec("get_workload_anl", "Retrieve the KubeGuard-inspired Aggregated Network Log (ANL) for a workload over an observation window.", WorkloadIDWindowArgs, get_workload_anl),
-            ToolSpec("get_workload_security_context", "Retrieve the complete WorkloadSecurityContext (config, pods, services, candidate policies, ANL, history, health).", WorkloadIDWindowArgs, get_workload_security_context),
-            ToolSpec("get_workload_connections", "List aggregated inbound and outbound directed edges (with edge IDs) for a workload.", WorkloadIDWindowArgs, get_workload_connections),
-            ToolSpec("get_workload_flows", "Retrieve bounded individual normalized Hubble flow observations for a workload when ANL detail is insufficient.", WorkloadFlowsArgs, get_workload_flows),
-            ToolSpec("get_communication_graph", "Retrieve bounded Cytoscape communication graph nodes and edges for a namespace or workload.", GraphArgs, get_communication_graph),
-            ToolSpec("get_edge_details", "Inspect a specific directed communication edge (edge_<id>) including drop reasons, DNS evidence, and sample flows.", EdgeDetailsArgs, get_edge_details),
-            ToolSpec("get_edge_flows", "Retrieve bounded individual Hubble observations matching a specific directed edge ID.", EdgeFlowsArgs, get_edge_flows),
-            ToolSpec("list_network_policies", "List existing NetworkPolicy, CiliumNetworkPolicy, and CiliumClusterwideNetworkPolicy objects in a namespace or cluster.", ListPoliciesArgs, list_network_policies),
-            ToolSpec("get_network_policy", "Inspect a specific network policy specification and candidate workloads by policy ID (<cluster>:<uid>).", GetPolicyArgs, get_network_policy),
-            ToolSpec("get_workload_candidate_policies", "List candidate policy associations (selector/namespace hints only) for a workload.", WorkloadIDOnlyArgs, get_workload_candidate_policies),
-            ToolSpec("get_collection_health", "Inspect Hubble collection freshness, inventory sync, processing backlog, and 24h loss/interruption counters.", EmptyArgs, get_collection_health),
-            ToolSpec("get_observation_coverage", "Inspect earliest/latest retained raw events, normalized flows, and 5-minute aggregated buckets.", EmptyArgs, get_observation_coverage),
+            # Network tools (19)
+            ToolSpec("list_namespaces", "List active namespaces and workload/policy counts in the target cluster.", ListNamespacesArgs, list_namespaces, "network"),
+            ToolSpec("list_workloads", "List logical Kubernetes workloads (with stable wl:<id> IDs and labels) in a namespace.", ListWorkloadsArgs, list_workloads, "network"),
+            ToolSpec("get_workload_details", "Get workload metadata, labels, associated pods, candidate services, and traffic summary.", WorkloadIDWindowArgs, get_workload_details, "network"),
+            ToolSpec("get_workload_configuration", "Get the sanitized Kubernetes controller manifest (ports, env hints, labels, selectors, serviceAccountName) for a workload.", WorkloadIDOnlyArgs, get_workload_configuration, "shared"),
+            ToolSpec("get_workload_pods", "List Pods owned by a workload with container images, ports, and security contexts.", WorkloadIDOnlyArgs, get_workload_pods, "network"),
+            ToolSpec("get_workload_services", "List Kubernetes Services whose selectors match the workload.", WorkloadIDOnlyArgs, get_workload_services, "network"),
+            ToolSpec("get_resource_history", "Inspect historical SNAPSHOT/ADDED/MODIFIED/DELETED configuration versions for a resource ID (<cluster>:<uid>).", ResourceHistoryArgs, get_resource_history, "network"),
+            ToolSpec("get_workload_anl", "Retrieve the KubeGuard-inspired Aggregated Network Log (ANL) for a workload over an observation window.", WorkloadIDWindowArgs, get_workload_anl, "network"),
+            ToolSpec("get_workload_security_context", "Retrieve the complete WorkloadSecurityContext (config, pods, services, candidate policies, ANL, history, health).", WorkloadIDWindowArgs, get_workload_security_context, "network"),
+            ToolSpec("get_workload_connections", "List aggregated inbound and outbound directed edges (with edge IDs) for a workload.", WorkloadIDWindowArgs, get_workload_connections, "network"),
+            ToolSpec("get_workload_flows", "Retrieve bounded individual normalized Hubble flow observations for a workload when ANL detail is insufficient.", WorkloadFlowsArgs, get_workload_flows, "network"),
+            ToolSpec("get_communication_graph", "Retrieve bounded Cytoscape communication graph nodes and edges for a namespace or workload.", GraphArgs, get_communication_graph, "network"),
+            ToolSpec("get_edge_details", "Inspect a specific directed communication edge (edge_<id>) including drop reasons, DNS evidence, and sample flows.", EdgeDetailsArgs, get_edge_details, "network"),
+            ToolSpec("get_edge_flows", "Retrieve bounded individual Hubble observations matching a specific directed edge ID.", EdgeFlowsArgs, get_edge_flows, "network"),
+            ToolSpec("list_network_policies", "List existing NetworkPolicy, CiliumNetworkPolicy, and CiliumClusterwideNetworkPolicy objects in a namespace or cluster.", ListPoliciesArgs, list_network_policies, "network"),
+            ToolSpec("get_network_policy", "Inspect a specific network policy specification and candidate workloads by policy ID (<cluster>:<uid>).", GetPolicyArgs, get_network_policy, "network"),
+            ToolSpec("get_workload_candidate_policies", "List candidate policy associations (selector/namespace hints only) for a workload.", WorkloadIDOnlyArgs, get_workload_candidate_policies, "network"),
+            ToolSpec("get_collection_health", "Inspect Hubble collection freshness, inventory sync, processing backlog, and 24h loss/interruption counters.", EmptyArgs, get_collection_health, "network"),
+            ToolSpec("get_observation_coverage", "Inspect earliest/latest retained raw events, normalized flows, and 5-minute aggregated buckets.", EmptyArgs, get_observation_coverage, "network"),
+            # RBAC & Audit tools (11)
+            ToolSpec("get_service_account", "Get ServiceAccount identity, sanitized configuration, 3-way permission comparison, and findings.", ServiceAccountIDWindowArgs, get_service_account, "rbac"),
+            ToolSpec("get_service_account_workloads", "List all workloads using a ServiceAccount and whether shared-workload ambiguity exists.", ServiceAccountIDOnlyArgs, get_service_account_workloads, "rbac"),
+            ToolSpec("get_service_account_roles", "List Roles and ClusterRoles bound to a ServiceAccount including shared-role indicators.", ServiceAccountIDOnlyArgs, get_service_account_roles, "rbac"),
+            ToolSpec("get_service_account_bindings", "List RoleBindings and ClusterRoleBindings granting permissions to a ServiceAccount.", ServiceAccountIDOnlyArgs, get_service_account_bindings, "rbac"),
+            ToolSpec("get_granted_permissions", "Retrieve the deterministic RBAC permission inventory (rules, provenance, wildcards, sensitive resources) for a ServiceAccount.", ServiceAccountIDOnlyArgs, get_granted_permissions, "rbac"),
+            ToolSpec("get_aggregated_audit_logs", "Retrieve the KubeGuard-inspired Aggregated Audit Log (AAL) with allowed/denied operations and compression stats for a ServiceAccount.", ServiceAccountIDWindowArgs, get_aggregated_audit_logs, "rbac"),
+            ToolSpec("get_rbac_security_context", "Retrieve the complete RBACSecurityContext (identity, workloads, inventory, AAL, 3-way comparison, findings, audit health).", ServiceAccountIDWindowArgs, get_rbac_security_context, "rbac"),
+            ToolSpec("get_rbac_configuration_history", "Inspect historical configuration versions for an RBAC Role, RoleBinding, ClusterRole, or ClusterRoleBinding (<cluster>:<uid>).", ResourceHistoryArgs, get_rbac_configuration_history, "rbac"),
+            ToolSpec("get_rbac_findings", "List deterministic preliminary RBAC security findings for a namespace or cluster.", RBACFindingsArgs, get_rbac_findings, "rbac"),
+            ToolSpec("get_audit_events", "Retrieve bounded individual normalized Kubernetes API audit events filtered by namespace, ServiceAccount, resource, verb, or decision.", AuditEventsArgs, get_audit_events, "rbac"),
+            ToolSpec("get_audit_collection_health", "Inspect Kubernetes API audit log collection freshness, event volume, backlog, and 24h drop counters.", EmptyArgs, get_audit_collection_health, "rbac"),
         ]
         return {s.name: s for s in specs}
 
@@ -373,9 +558,14 @@ class ArgusToolRegistry:
     def tool_names(self) -> list[str]:
         return list(self._tools.keys())
 
-    def openai_tool_definitions(self) -> list[dict[str, Any]]:
+    def tool_names_for_domain(self, domain: str) -> list[str]:
+        return [s.name for s in self._tools.values() if s.domain in (domain, "shared")]
+
+    def openai_tool_definitions(self, domain: str | None = None) -> list[dict[str, Any]]:
         defs: list[dict[str, Any]] = []
         for spec in self._tools.values():
+            if domain is not None and spec.domain not in (domain, "shared"):
+                continue
             schema = spec.args_model.model_json_schema()
             schema.pop("title", None)
             schema["additionalProperties"] = False

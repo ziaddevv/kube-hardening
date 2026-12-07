@@ -12,9 +12,12 @@ from app.config import Settings
 from app.prompts.templates import build_system_instructions
 from app.providers.base import LLMProvider, LLMProviderError
 from app.schemas.models import (
+    RBAC_WORKFLOWS,
     StructuredLLMOutput,
+    StructuredRBACLLMOutput,
     ToolCallAuditRecord,
     ValidationResult,
+    workflow_domain,
 )
 from app.services.argus_client import ArgusAPIClient, ArgusAPIError
 from app.services.sanitizer import wrap_untrusted_evidence
@@ -23,6 +26,12 @@ from app.validation.policy_validator import (
     build_policy_manifest,
     compute_policy_diff,
     validate_recommendation,
+)
+from app.validation.rbac_validator import (
+    build_rbac_manifests,
+    compute_rbac_manifest_diff,
+    compute_rbac_permission_diff,
+    validate_rbac_recommendation,
 )
 
 ProgressCallback = Callable[[str, str], Awaitable[None]]
@@ -35,8 +44,10 @@ def build_hardening_graph(
     provider: LLMProvider,
     on_progress: ProgressCallback | None = None,
 ):
-    """Construct the single LangGraph StateGraph supporting Policy Creation, Policy Refinement,
-    and Drift Investigation with bounded tool calling and deterministic validation."""
+    """Construct the unified LangGraph StateGraph supporting both NetworkPolicy workflows
+    (policy_creation, policy_refinement, drift_investigation) and RBAC workflows
+    (role_creation, role_refinement, rbac_drift_investigation) with bounded read-only
+    tool calling and deterministic preliminary validation."""
 
     async def report(stage: str, detail: str) -> None:
         if on_progress is not None:
@@ -50,13 +61,16 @@ def build_hardening_graph(
                 "error_code": "llm_provider_not_configured",
                 "error_message": "LLM provider credentials are not configured.",
             }
-        if state["workflow"] == "drift_investigation" and not state.get("drift_event"):
+        wf = state["workflow"]
+        domain = workflow_domain(wf)
+        if wf in ("drift_investigation", "rbac_drift_investigation") and not state.get("drift_event"):
             return {
                 "final_status": "failed",
                 "error_code": "missing_drift_event",
-                "error_message": "drift_investigation workflow requires an existing drift_event.",
+                "error_message": f"{wf} workflow requires an existing drift_event.",
             }
         return {
+            "security_domain": domain,
             "iteration_count": 0,
             "total_tool_calls": 0,
             "input_tokens": 0,
@@ -66,11 +80,200 @@ def build_hardening_graph(
             "observed_dns_names": set(),
             "observed_dns_egress": False,
             "collection_degraded": False,
+            "granted_permissions": [],
+            "observed_operations": [],
+            "shared_role_names": set(),
+            "system_role_names": set(),
+            "affected_subjects": [],
+        }
+
+    async def _retrieve_rbac_context(state: HardeningAgentState) -> HardeningAgentState:
+        await report("retrieving_context", "Retrieving ServiceAccount RBAC inventory, AAL, findings, and audit health from Argus API")
+        cid = state["cluster_id"]
+        window = state["observation_window"]
+        sa_id = state.get("service_account_id")
+        wid = state.get("workload_id")
+
+        try:
+            if sa_id:
+                sec_ctx = await argus_client.get_service_account_security_context(sa_id, window)
+            elif wid:
+                wl_rbac = await argus_client.get_workload_rbac(wid, window)
+                sec_ctx = wl_rbac.get("security_context") or {}
+            else:
+                return {
+                    "final_status": "failed",
+                    "error_code": "missing_service_account",
+                    "error_message": "RBAC workflow requires service_account_id or workload_id.",
+                }
+            status_data = await argus_client.get_status(cid)
+        except ArgusAPIError as exc:
+            return {
+                "final_status": "failed",
+                "error_code": f"argus_api_{exc.status_code}",
+                "error_message": str(exc),
+            }
+
+        identity = sec_ctx.get("identity") or {}
+        resolved_sa_id = str(identity.get("id") or sa_id or "")
+        sa_ns = str(identity.get("namespace") or "")
+        sa_name = str(identity.get("name") or "")
+
+        inv = sec_ctx.get("permission_inventory") or {}
+        granted_perms = list(inv.get("granted_permissions") or [])
+        roles = list(inv.get("roles") or [])
+        bindings = list(inv.get("bindings") or [])
+        aal = sec_ctx.get("aggregated_audit_logs") or {}
+        observed_ops = list(aal.get("operations") or [])
+        findings = list(sec_ctx.get("security_findings") or [])
+
+        evidence_ids: set[str] = {
+            f"cluster:{cid}",
+            f"audit-health:{cid}",
+        }
+        if resolved_sa_id:
+            evidence_ids.update({resolved_sa_id, f"sa:{resolved_sa_id}"})
+        if wid:
+            evidence_ids.add(wid)
+
+        associated_workloads = list(identity.get("associated_workloads") or [])
+        affected_subjects: list[str] = [f"ServiceAccount:{sa_ns}/{sa_name}"] if sa_name else []
+        wl_name_first = ""
+        for aw in associated_workloads:
+            if isinstance(aw, dict):
+                if aw.get("workload_id"):
+                    evidence_ids.add(str(aw["workload_id"]))
+                if aw.get("workload_name"):
+                    if not wl_name_first:
+                        wl_name_first = str(aw["workload_name"])
+                    affected_subjects.append(f"{aw.get('workload_kind', 'Workload')}:{sa_ns}/{aw['workload_name']}")
+
+        shared_role_names: set[str] = set()
+        system_role_names: set[str] = set()
+        original_manifests: list[dict[str, Any]] = []
+        original_yaml_parts: list[str] = []
+
+        for r in roles:
+            if not isinstance(r, dict):
+                continue
+            rid = str(r.get("id") or "")
+            ruid = str(r.get("uid") or "")
+            rname = str(r.get("name") or "")
+            if rid:
+                evidence_ids.update({rid, f"role:{rid}"})
+            if ruid:
+                evidence_ids.update({ruid, f"role:{ruid}", f"{cid}:{ruid}"})
+            if r.get("shared_by_multiple_subjects"):
+                shared_role_names.add(rname)
+            if r.get("is_system_managed") or rname.startswith("system:"):
+                system_role_names.add(rname)
+            if r.get("raw_configuration") and not r.get("is_system_managed"):
+                original_manifests.append(r["raw_configuration"])
+                original_yaml_parts.append(yaml.safe_dump(r["raw_configuration"], sort_keys=False, width=120).strip())
+
+        for b in bindings:
+            if not isinstance(b, dict):
+                continue
+            bid = str(b.get("id") or "")
+            buid = str(b.get("uid") or "")
+            if bid:
+                evidence_ids.update({bid, f"binding:{bid}"})
+            if buid:
+                evidence_ids.update({buid, f"binding:{buid}", f"{cid}:{buid}"})
+
+        # If target_role_id was explicitly provided, fetch its full manifest
+        target_role_id = state.get("target_role_id")
+        if target_role_id:
+            try:
+                role_detail = await argus_client.get_rbac_role(target_role_id)
+                role_obj = role_detail.get("role") or {}
+                if role_obj.get("raw_configuration"):
+                    original_manifests = [role_obj["raw_configuration"]]
+                    original_yaml_parts = [yaml.safe_dump(role_obj["raw_configuration"], sort_keys=False, width=120).strip()]
+                if role_obj.get("uid"):
+                    evidence_ids.update({str(role_obj["uid"]), target_role_id})
+            except ArgusAPIError:
+                pass
+
+        for op in observed_ops:
+            if isinstance(op, dict) and op.get("resource") and op.get("verb"):
+                res = str(op["resource"])
+                sub = str(op.get("subresource") or "")
+                full_res = f"{res}/{sub}" if sub and "/" not in res else res
+                evidence_ids.add(f"op:{op['verb']}:{full_res}")
+
+        for f in findings:
+            if isinstance(f, dict) and f.get("id"):
+                evidence_ids.update({str(f["id"]), f"finding:{f['id']}"})
+
+        drift_ev = state.get("drift_event")
+        if drift_ev and drift_ev.get("drift_event_id"):
+            deid = str(drift_ev["drift_event_id"])
+            evidence_ids.update({deid, f"rbac-drift:{deid}"})
+
+        audit_health = status_data.get("audit") or sec_ctx.get("audit_collection_health") or {}
+        audit_degraded = (
+            str(audit_health.get("status") or "unknown") not in ("active", "ok")
+            or int(audit_health.get("audit_dropped_24h") or 0) > 0
+        )
+
+        bundle: dict[str, Any] = {
+            "target": {
+                "cluster_id": cid,
+                "service_account_id": resolved_sa_id,
+                "namespace": sa_ns,
+                "name": sa_name,
+                "shared_workload_ambiguity": bool(identity.get("shared_workload_ambiguity")),
+                "associated_workloads": associated_workloads,
+            },
+            "observation_window": window,
+            "rbac_security_context": sec_ctx,
+            "audit_status": audit_health,
+            "shared_roles": sorted(shared_role_names),
+        }
+        if drift_ev is not None:
+            bundle["rbac_drift_event"] = drift_ev
+
+        initial_text = wrap_untrusted_evidence(
+            "initial_argus_rbac_context",
+            bundle,
+            max_chars=settings.llm_max_prompt_chars,
+        )
+
+        user_prompt = (
+            f"Analyze Kubernetes ServiceAccount `{sa_ns}/{sa_name}` (`{resolved_sa_id}`) in cluster `{cid}` "
+            f"for RBAC workflow `{state['workflow']}`.\n"
+            f"Valid retrieved evidence IDs so far include: {sorted(evidence_ids)[:45]}.\n"
+            "Call read-only Argus RBAC/workload tools ONLY if you need additional evidence (such as workload env vars "
+            "via get_workload_configuration, RBAC resource history, or individual denied audit events). "
+            "Otherwise return the final StructuredRBACLLMOutput JSON.\n\n"
+            f"{initial_text}"
+        )
+
+        return {
+            "service_account_id": resolved_sa_id,
+            "service_account_namespace": sa_ns,
+            "service_account_name": sa_name,
+            "workload_namespace": sa_ns,
+            "workload_name": wl_name_first or sa_name,
+            "original_manifests": original_manifests or None,
+            "original_policy_yaml": ("\n---\n".join(original_yaml_parts) + "\n") if original_yaml_parts else None,
+            "granted_permissions": granted_perms,
+            "observed_operations": observed_ops,
+            "shared_role_names": shared_role_names,
+            "system_role_names": system_role_names,
+            "affected_subjects": affected_subjects,
+            "retrieved_evidence_ids": evidence_ids,
+            "collection_degraded": audit_degraded,
+            "initial_context_text": initial_text,
+            "input_items": [{"role": "user", "content": user_prompt}],
         }
 
     async def retrieve_initial_context_node(state: HardeningAgentState) -> HardeningAgentState:
         if state.get("final_status") == "failed":
             return {}
+        if state["workflow"] in RBAC_WORKFLOWS:
+            return await _retrieve_rbac_context(state)
 
         await report("retrieving_context", "Retrieving workload configuration, ANL, policies, and health from Argus API")
         wid = state["workload_id"]
@@ -92,7 +295,6 @@ def build_hardening_graph(
         wl_name = str(wl.get("name") or "")
         wl_labels: dict[str, str] = dict(wl.get("labels") or {})
 
-        # Collect grounded evidence IDs from initial retrieval (both prefixed and bare UIDs/RVs)
         evidence_ids: set[str] = {wid, f"cluster:{cid}", f"health:{cid}"}
         if wl.get("controller_uid"):
             cuid = str(wl["controller_uid"])
@@ -136,7 +338,6 @@ def build_hardening_graph(
                 if entry.get("destination_port") == 53:
                     observed_dns_egress = True
 
-        # Check collection degradation
         col_status = (status_data.get("collection") or {}).get("status", "unknown")
         counters = status_data.get("health_counters_24h") or {}
         degraded = (
@@ -147,7 +348,6 @@ def build_hardening_graph(
             or int(counters.get("retention_gaps") or 0) > 0
         )
 
-        # Fetch original policy for policy_refinement (if provided or first candidate policy)
         original_policy: dict[str, Any] | None = None
         original_policy_yaml: str | None = None
         target_policy_id = state.get("target_policy_id")
@@ -168,7 +368,6 @@ def build_hardening_graph(
             except ArgusAPIError:
                 original_policy = None
 
-        # Add drift event evidence if present
         drift_ev = state.get("drift_event")
         if drift_ev:
             if drift_ev.get("drift_event_id"):
@@ -178,7 +377,6 @@ def build_hardening_graph(
             if drift_ev.get("dst_endpoint_key"):
                 evidence_ids.add(str(drift_ev["dst_endpoint_key"]))
 
-        # Assemble sanitized initial context prompt within configured char budget
         bundle: dict[str, Any] = {
             "target": {
                 "cluster_id": cid,
@@ -238,15 +436,22 @@ def build_hardening_graph(
         if state.get("final_status") == "failed":
             return {}
 
+        wf = state["workflow"]
+        is_rbac = wf in RBAC_WORKFLOWS
+        domain = "rbac" if is_rbac else "network"
         iteration = int(state.get("iteration_count", 0))
         total_calls = int(state.get("total_tool_calls", 0))
         allow_tools = total_calls < settings.llm_max_tool_calls
 
         stage = "analyzing_context" if iteration == 0 else "generating_recommendation"
         detail = (
-            "Analyzing workload configuration and Aggregated Network Logs with LLM"
-            if iteration == 0
-            else f"Synthesizing evidence after {total_calls} tool call(s)"
+            "Analyzing RBAC permissions and Aggregated Audit Logs with LLM"
+            if (is_rbac and iteration == 0)
+            else (
+                "Analyzing workload configuration and Aggregated Network Logs with LLM"
+                if iteration == 0
+                else f"Synthesizing evidence after {total_calls} tool call(s)"
+            )
         )
         await report(stage, detail)
 
@@ -256,16 +461,17 @@ def build_hardening_graph(
             default_window=state["observation_window"],
             max_result_chars=settings.llm_max_tool_result_chars,
         )
-        instructions = build_system_instructions(state["workflow"])
-        schema = StructuredLLMOutput.model_json_schema()
+        instructions = build_system_instructions(wf)
+        schema = StructuredRBACLLMOutput.model_json_schema() if is_rbac else StructuredLLMOutput.model_json_schema()
+        schema_name = "argus_structured_rbac_recommendation" if is_rbac else "argus_structured_recommendation"
 
         try:
             resp = await provider.generate(
                 instructions=instructions,
                 input_items=list(state.get("input_items") or []),
-                tools=registry.openai_tool_definitions() if allow_tools else None,
+                tools=registry.openai_tool_definitions(domain=domain) if allow_tools else None,
                 json_schema=schema,
-                schema_name="argus_structured_recommendation",
+                schema_name=schema_name,
             )
         except LLMProviderError as exc:
             return {
@@ -277,7 +483,6 @@ def build_hardening_graph(
         new_in_tok = int(state.get("input_tokens", 0)) + resp.input_tokens
         new_out_tok = int(state.get("output_tokens", 0)) + resp.output_tokens
 
-        # If model requested tool calls and we still have budget, pass them to execute_tools
         if resp.tool_calls and allow_tools:
             remaining = settings.llm_max_tool_calls - total_calls
             bounded_calls = resp.tool_calls[:remaining]
@@ -293,7 +498,6 @@ def build_hardening_graph(
                 "output_tokens": new_out_tok,
             }
 
-        # Otherwise parse the structured recommendation JSON
         if resp.parsed_json is None:
             return {
                 "input_tokens": new_in_tok,
@@ -301,7 +505,27 @@ def build_hardening_graph(
                 "pending_tool_calls": [],
                 "final_status": "failed",
                 "error_code": "invalid_model_output",
-                "error_message": "LLM did not return a valid JSON object matching StructuredLLMOutput.",
+                "error_message": f"LLM did not return a valid JSON object matching {schema_name}.",
+            }
+
+        if is_rbac:
+            try:
+                parsed_rbac = StructuredRBACLLMOutput.model_validate(resp.parsed_json)
+            except ValidationError as exc:
+                return {
+                    "input_tokens": new_in_tok,
+                    "output_tokens": new_out_tok,
+                    "pending_tool_calls": [],
+                    "final_status": "failed",
+                    "error_code": "schema_validation_failed",
+                    "error_message": f"LLM JSON output violated StructuredRBACLLMOutput schema: {exc.errors()[0]['msg']}",
+                }
+            return {
+                "rbac_llm_output": parsed_rbac,
+                "pending_tool_calls": [],
+                "iteration_count": iteration + 1,
+                "input_tokens": new_in_tok,
+                "output_tokens": new_out_tok,
             }
 
         try:
@@ -381,6 +605,60 @@ def build_hardening_graph(
         if state.get("final_status") == "failed":
             return {}
 
+        if state["workflow"] in RBAC_WORKFLOWS:
+            rbac_out = state.get("rbac_llm_output")
+            if rbac_out is None:
+                return {
+                    "final_status": "failed",
+                    "error_code": "missing_llm_output",
+                    "error_message": "Agent concluded without producing a structured RBAC recommendation.",
+                }
+
+            await report("validating_recommendation", "Constructing deterministic RBAC manifests and running preliminary validation")
+            sa_ns = state.get("service_account_namespace") or "default"
+            sa_name = state.get("service_account_name") or "default"
+            manifests, manifest_yaml = build_rbac_manifests(
+                rbac_out,
+                namespace=sa_ns,
+                service_account_name=sa_name,
+                include_role_binding=True,
+            )
+            diff_text = compute_rbac_manifest_diff(state.get("original_policy_yaml"), manifest_yaml)
+            perm_diff = compute_rbac_permission_diff(
+                granted_permissions=list(state.get("granted_permissions") or []),
+                observed_operations=list(state.get("observed_operations") or []),
+                proposed_rules=rbac_out.proposed_rules,
+                namespace=sa_ns,
+            )
+            val_result = validate_rbac_recommendation(
+                output=rbac_out,
+                manifests=manifests,
+                manifest_yaml=manifest_yaml,
+                workflow=state["workflow"],
+                target_namespace=sa_ns,
+                target_sa_name=sa_name,
+                retrieved_evidence_ids=state.get("retrieved_evidence_ids") or set(),
+                granted_permissions=list(state.get("granted_permissions") or []),
+                observed_operations=list(state.get("observed_operations") or []),
+                shared_role_names=state.get("shared_role_names") or set(),
+                system_role_names=state.get("system_role_names") or set(),
+                audit_degraded=bool(state.get("collection_degraded", False)),
+            )
+            final_status = "insufficient_evidence" if rbac_out.analysis_status == "insufficient_evidence" else "completed"
+            affected = rbac_out.affected_subjects or list(state.get("affected_subjects") or [])
+
+            return {
+                "proposed_manifests": manifests,
+                "proposed_policy": manifests[0] if manifests else None,
+                "proposed_policy_yaml": manifest_yaml,
+                "policy_diff": diff_text,
+                "proposed_permissions": [r.model_dump() for r in rbac_out.proposed_rules],
+                "permission_diff": perm_diff,
+                "affected_subjects": affected,
+                "validation_result": val_result,
+                "final_status": final_status,
+            }
+
         llm_out = state.get("llm_output")
         if llm_out is None:
             return {
@@ -409,12 +687,7 @@ def build_hardening_graph(
             collection_degraded=bool(state.get("collection_degraded", False)),
         )
 
-        if llm_out.analysis_status == "insufficient_evidence":
-            final_status = "insufficient_evidence"
-        elif not val_result.valid:
-            final_status = "completed"  # Analysis completed; recommendation carries analysis_status=validation_failed
-        else:
-            final_status = "completed"
+        final_status = "insufficient_evidence" if llm_out.analysis_status == "insufficient_evidence" else "completed"
 
         return {
             "proposed_policy": manifest,

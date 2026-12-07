@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import logging
 from abc import ABC, abstractmethod
 from datetime import datetime, timezone
@@ -16,6 +15,8 @@ from app.schemas.models import (
     AnalysisRunStatus,
     BaselineRecord,
     DriftEventRecord,
+    RBACBaselineRecord,
+    RBACDriftEventRecord,
     RecommendationRecord,
     ReviewStatus,
     ToolCallAuditRecord,
@@ -26,7 +27,8 @@ MIGRATIONS_DIR = Path(__file__).resolve().parents[2] / "migrations"
 
 
 class AIRepository(ABC):
-    """Persistence contract for analysis runs, tool call audits, recommendations, baselines, and drift events."""
+    """Persistence contract for analysis runs, tool call audits, recommendations,
+    network baselines/drift, and RBAC baselines/drift."""
 
     @abstractmethod
     def ping(self) -> bool: ...
@@ -44,8 +46,11 @@ class AIRepository(ABC):
         workflow: str,
         cluster_id: str,
         workload_id: str,
-        target_policy_id: str | None,
-        drift_event_id: str | None,
+        service_account_id: str | None = None,
+        target_policy_id: str | None = None,
+        target_role_id: str | None = None,
+        drift_event_id: str | None = None,
+        rbac_drift_event_id: str | None = None,
     ) -> str | None: ...
 
     @abstractmethod
@@ -67,6 +72,11 @@ class AIRepository(ABC):
         tool_call_count: int | None = None,
         error_code: str | None = None,
         error_message: str | None = None,
+        workload_namespace: str | None = None,
+        workload_name: str | None = None,
+        service_account_id: str | None = None,
+        service_account_namespace: str | None = None,
+        service_account_name: str | None = None,
     ) -> None: ...
 
     @abstractmethod
@@ -80,7 +90,9 @@ class AIRepository(ABC):
         self,
         *,
         cluster_id: str | None = None,
+        security_domain: str | None = None,
         workload_id: str | None = None,
+        service_account_id: str | None = None,
         workflow: str | None = None,
         limit: int = 50,
     ) -> list[AnalysisRunRecord]: ...
@@ -96,7 +108,9 @@ class AIRepository(ABC):
         self,
         *,
         cluster_id: str | None = None,
+        security_domain: str | None = None,
         workload_id: str | None = None,
+        service_account_id: str | None = None,
         workflow: str | None = None,
         review_status: str | None = None,
         limit: int = 50,
@@ -136,6 +150,46 @@ class AIRepository(ABC):
 
     @abstractmethod
     def update_drift_investigation(
+        self,
+        drift_event_id: str,
+        *,
+        investigation_status: str,
+        analysis_id: str | None = None,
+        recommendation_id: str | None = None,
+    ) -> None: ...
+
+    # ---- Phase 7B: RBAC Baselines & RBAC Drift ----
+
+    @abstractmethod
+    def save_rbac_baseline(self, baseline: RBACBaselineRecord) -> None: ...
+
+    @abstractmethod
+    def get_rbac_baseline(self, baseline_id: str) -> RBACBaselineRecord | None: ...
+
+    @abstractmethod
+    def list_rbac_baselines(
+        self, *, cluster_id: str | None = None, namespace: str | None = None, limit: int = 50
+    ) -> list[RBACBaselineRecord]: ...
+
+    @abstractmethod
+    def save_rbac_drift_events(self, events: list[RBACDriftEventRecord]) -> None: ...
+
+    @abstractmethod
+    def get_rbac_drift_event(self, drift_event_id: str) -> RBACDriftEventRecord | None: ...
+
+    @abstractmethod
+    def list_rbac_drift_events(
+        self,
+        *,
+        cluster_id: str | None = None,
+        namespace: str | None = None,
+        baseline_id: str | None = None,
+        drift_category: str | None = None,
+        limit: int = 100,
+    ) -> list[RBACDriftEventRecord]: ...
+
+    @abstractmethod
+    def update_rbac_drift_investigation(
         self,
         drift_event_id: str,
         *,
@@ -228,8 +282,11 @@ class PostgresAIRepository(AIRepository):
         workflow: str,
         cluster_id: str,
         workload_id: str,
-        target_policy_id: str | None,
-        drift_event_id: str | None,
+        service_account_id: str | None = None,
+        target_policy_id: str | None = None,
+        target_role_id: str | None = None,
+        drift_event_id: str | None = None,
+        rbac_drift_event_id: str | None = None,
     ) -> str | None:
         with self._pool.connection() as conn:
             with conn.cursor() as cur:
@@ -240,12 +297,24 @@ class PostgresAIRepository(AIRepository):
                       AND workflow = %s
                       AND cluster_id = %s
                       AND workload_id = %s
+                      AND COALESCE(service_account_id, '') = COALESCE(%s, '')
                       AND COALESCE(target_policy_id, '') = COALESCE(%s, '')
+                      AND COALESCE(target_role_id, '') = COALESCE(%s, '')
                       AND COALESCE(drift_event_id, '') = COALESCE(%s, '')
+                      AND COALESCE(rbac_drift_event_id, '') = COALESCE(%s, '')
                     ORDER BY created_at DESC
                     LIMIT 1
                     """,
-                    (workflow, cluster_id, workload_id, target_policy_id, drift_event_id),
+                    (
+                        workflow,
+                        cluster_id,
+                        workload_id,
+                        service_account_id,
+                        target_policy_id,
+                        target_role_id,
+                        drift_event_id,
+                        rbac_drift_event_id,
+                    ),
                 )
                 row = cur.fetchone()
                 return str(row["analysis_id"]) if row else None
@@ -256,29 +325,37 @@ class PostgresAIRepository(AIRepository):
                 cur.execute(
                     """
                     INSERT INTO analysis_runs (
-                        analysis_id, workflow, cluster_id, workload_id, workload_namespace, workload_name,
-                        observation_window, target_policy_id, drift_event_id, model_provider, model_name,
-                        prompt_version, status, progress_stage, progress_detail, started_at, completed_at,
-                        input_tokens, output_tokens, total_tokens, estimated_cost_usd, tool_call_count,
-                        error_code, error_message, created_at, updated_at
+                        analysis_id, security_domain, workflow, cluster_id, workload_id, workload_namespace, workload_name,
+                        service_account_id, service_account_namespace, service_account_name,
+                        observation_window, target_policy_id, target_role_id, drift_event_id, rbac_drift_event_id,
+                        model_provider, model_name, prompt_version, status, progress_stage, progress_detail,
+                        started_at, completed_at, input_tokens, output_tokens, total_tokens,
+                        estimated_cost_usd, tool_call_count, error_code, error_message, created_at, updated_at
                     ) VALUES (
-                        %s, %s, %s, %s, %s, %s,
+                        %s, %s, %s, %s, %s, %s, %s,
+                        %s, %s, %s,
                         %s, %s, %s, %s, %s,
                         %s, %s, %s, %s, %s, %s,
                         %s, %s, %s, %s, %s,
-                        %s, %s, %s, %s
+                        %s, %s, %s, %s, %s, %s
                     )
                     """,
                     (
                         run.analysis_id,
+                        run.security_domain,
                         run.workflow,
                         run.cluster_id,
                         run.workload_id,
                         run.workload_namespace,
                         run.workload_name,
+                        run.service_account_id,
+                        run.service_account_namespace,
+                        run.service_account_name,
                         Jsonb(run.observation_window),
                         run.target_policy_id,
+                        run.target_role_id,
                         run.drift_event_id,
+                        run.rbac_drift_event_id,
                         run.model_provider,
                         run.model_name,
                         run.prompt_version,
@@ -317,6 +394,9 @@ class PostgresAIRepository(AIRepository):
         error_message: str | None = None,
         workload_namespace: str | None = None,
         workload_name: str | None = None,
+        service_account_id: str | None = None,
+        service_account_namespace: str | None = None,
+        service_account_name: str | None = None,
     ) -> None:
         sets: list[str] = ["updated_at = NOW()"]
         vals: list[Any] = []
@@ -334,6 +414,9 @@ class PostgresAIRepository(AIRepository):
             "error_message": error_message,
             "workload_namespace": workload_namespace,
             "workload_name": workload_name,
+            "service_account_id": service_account_id,
+            "service_account_namespace": service_account_namespace,
+            "service_account_name": service_account_name,
         }
         for col, val in mapping.items():
             if val is not None:
@@ -376,17 +459,25 @@ class PostgresAIRepository(AIRepository):
                     )
             conn.commit()
 
-    def _row_to_run(self, row: dict[str, Any], calls: list[ToolCallAuditRecord] | None = None, rec_id: str | None = None) -> AnalysisRunRecord:
+    def _row_to_run(
+        self, row: dict[str, Any], calls: list[ToolCallAuditRecord] | None = None, rec_id: str | None = None
+    ) -> AnalysisRunRecord:
         return AnalysisRunRecord(
             analysis_id=row["analysis_id"],
+            security_domain=row.get("security_domain") or "network",
             workflow=row["workflow"],
             cluster_id=row["cluster_id"],
-            workload_id=row["workload_id"],
+            workload_id=row["workload_id"] or "",
             workload_namespace=row["workload_namespace"],
             workload_name=row["workload_name"],
+            service_account_id=row.get("service_account_id"),
+            service_account_namespace=row.get("service_account_namespace") or "",
+            service_account_name=row.get("service_account_name") or "",
             observation_window=row["observation_window"] or {},
             target_policy_id=row["target_policy_id"],
+            target_role_id=row.get("target_role_id"),
             drift_event_id=row["drift_event_id"],
+            rbac_drift_event_id=row.get("rbac_drift_event_id"),
             model_provider=row["model_provider"],
             model_name=row["model_name"],
             prompt_version=row["prompt_version"],
@@ -448,7 +539,9 @@ class PostgresAIRepository(AIRepository):
         self,
         *,
         cluster_id: str | None = None,
+        security_domain: str | None = None,
         workload_id: str | None = None,
+        service_account_id: str | None = None,
         workflow: str | None = None,
         limit: int = 50,
     ) -> list[AnalysisRunRecord]:
@@ -457,9 +550,15 @@ class PostgresAIRepository(AIRepository):
         if cluster_id:
             clauses.append("a.cluster_id = %s")
             vals.append(cluster_id)
+        if security_domain:
+            clauses.append("a.security_domain = %s")
+            vals.append(security_domain)
         if workload_id:
             clauses.append("a.workload_id = %s")
             vals.append(workload_id)
+        if service_account_id:
+            clauses.append("a.service_account_id = %s")
+            vals.append(service_account_id)
         if workflow:
             clauses.append("a.workflow = %s")
             vals.append(workflow)
@@ -487,20 +586,26 @@ class PostgresAIRepository(AIRepository):
                 cur.execute(
                     """
                     INSERT INTO recommendations (
-                        recommendation_id, analysis_id, workflow, cluster_id, workload_id,
-                        workload_namespace, workload_name, observation_window, analysis_status,
+                        recommendation_id, analysis_id, security_domain, workflow, cluster_id, workload_id,
+                        workload_namespace, workload_name, service_account_id, service_account_namespace,
+                        service_account_name, observation_window, analysis_status,
                         summary, findings, evidence_references, proposed_ingress_rules,
                         proposed_egress_rules, original_policy, proposed_policy,
                         original_policy_yaml, proposed_policy_yaml, policy_diff,
+                        current_permissions, observed_operations, proposed_permissions,
+                        original_manifests, proposed_manifests, permission_diff, affected_subjects,
                         potential_impact, uncertainties, additional_information_required,
                         validation_result, review_status, review_note, reviewed_at,
                         model_provider, model_name, prompt_version, created_at, updated_at
                     ) VALUES (
-                        %s, %s, %s, %s, %s,
+                        %s, %s, %s, %s, %s, %s,
                         %s, %s, %s, %s,
+                        %s, %s, %s,
                         %s, %s, %s, %s,
                         %s, %s, %s,
                         %s, %s, %s,
+                        %s, %s, %s,
+                        %s, %s, %s, %s,
                         %s, %s, %s,
                         %s, %s, %s, %s,
                         %s, %s, %s, %s, %s
@@ -509,11 +614,15 @@ class PostgresAIRepository(AIRepository):
                     (
                         rec.recommendation_id,
                         rec.analysis_id,
+                        rec.security_domain,
                         rec.workflow,
                         rec.cluster_id,
                         rec.workload_id,
                         rec.workload_namespace,
                         rec.workload_name,
+                        rec.service_account_id,
+                        rec.service_account_namespace,
+                        rec.service_account_name,
                         Jsonb(rec.observation_window),
                         rec.analysis_status,
                         rec.summary,
@@ -526,6 +635,13 @@ class PostgresAIRepository(AIRepository):
                         rec.original_policy_yaml,
                         rec.proposed_policy_yaml,
                         rec.policy_diff,
+                        Jsonb(rec.current_permissions) if rec.current_permissions is not None else None,
+                        Jsonb(rec.observed_operations) if rec.observed_operations is not None else None,
+                        Jsonb(rec.proposed_permissions) if rec.proposed_permissions is not None else None,
+                        Jsonb(rec.original_manifests) if rec.original_manifests is not None else None,
+                        Jsonb(rec.proposed_manifests) if rec.proposed_manifests is not None else None,
+                        Jsonb(rec.permission_diff) if rec.permission_diff is not None else None,
+                        Jsonb(rec.affected_subjects) if rec.affected_subjects is not None else None,
                         Jsonb(rec.potential_impact),
                         Jsonb(rec.uncertainties),
                         Jsonb(rec.additional_information_required),
@@ -545,13 +661,17 @@ class PostgresAIRepository(AIRepository):
     def _row_to_rec(self, row: dict[str, Any]) -> RecommendationRecord:
         return RecommendationRecord.model_validate(
             {
+                "security_domain": row.get("security_domain") or "network",
                 "recommendation_id": row["recommendation_id"],
                 "analysis_id": row["analysis_id"],
                 "workflow": row["workflow"],
                 "cluster_id": row["cluster_id"],
-                "workload_id": row["workload_id"],
+                "workload_id": row["workload_id"] or "",
                 "workload_namespace": row["workload_namespace"],
                 "workload_name": row["workload_name"],
+                "service_account_id": row.get("service_account_id"),
+                "service_account_namespace": row.get("service_account_namespace") or "",
+                "service_account_name": row.get("service_account_name") or "",
                 "observation_window": row["observation_window"] or {},
                 "analysis_status": row["analysis_status"],
                 "summary": row["summary"],
@@ -564,6 +684,13 @@ class PostgresAIRepository(AIRepository):
                 "original_policy_yaml": row["original_policy_yaml"],
                 "proposed_policy_yaml": row["proposed_policy_yaml"],
                 "policy_diff": row["policy_diff"],
+                "current_permissions": row.get("current_permissions"),
+                "observed_operations": row.get("observed_operations"),
+                "proposed_permissions": row.get("proposed_permissions"),
+                "original_manifests": row.get("original_manifests"),
+                "proposed_manifests": row.get("proposed_manifests"),
+                "permission_diff": row.get("permission_diff"),
+                "affected_subjects": row.get("affected_subjects"),
                 "potential_impact": row["potential_impact"] or [],
                 "uncertainties": row["uncertainties"] or [],
                 "additional_information_required": row["additional_information_required"] or [],
@@ -590,7 +717,9 @@ class PostgresAIRepository(AIRepository):
         self,
         *,
         cluster_id: str | None = None,
+        security_domain: str | None = None,
         workload_id: str | None = None,
+        service_account_id: str | None = None,
         workflow: str | None = None,
         review_status: str | None = None,
         limit: int = 50,
@@ -600,9 +729,15 @@ class PostgresAIRepository(AIRepository):
         if cluster_id:
             clauses.append("cluster_id = %s")
             vals.append(cluster_id)
+        if security_domain:
+            clauses.append("security_domain = %s")
+            vals.append(security_domain)
         if workload_id:
             clauses.append("workload_id = %s")
             vals.append(workload_id)
+        if service_account_id:
+            clauses.append("service_account_id = %s")
+            vals.append(service_account_id)
         if workflow:
             clauses.append("workflow = %s")
             vals.append(workflow)
@@ -850,6 +985,228 @@ class PostgresAIRepository(AIRepository):
                 )
             conn.commit()
 
+    # ---- Phase 7B: RBAC Baselines & RBAC Drift ----
+
+    def save_rbac_baseline(self, baseline: RBACBaselineRecord) -> None:
+        with self._pool.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO rbac_baselines (
+                        baseline_id, cluster_id, scope_type, namespace, service_account_id, service_account_name,
+                        observation_start, observation_end, observed_operations, granted_permissions,
+                        role_binding_versions, audit_coverage, notes, created_at
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        baseline.baseline_id,
+                        baseline.cluster_id,
+                        baseline.scope_type,
+                        baseline.namespace,
+                        baseline.service_account_id,
+                        baseline.service_account_name,
+                        baseline.observation_start,
+                        baseline.observation_end,
+                        Jsonb(baseline.observed_operations),
+                        Jsonb(baseline.granted_permissions),
+                        Jsonb(baseline.role_binding_versions),
+                        Jsonb(baseline.audit_coverage),
+                        baseline.notes,
+                        baseline.created_at,
+                    ),
+                )
+            conn.commit()
+
+    def _row_to_rbac_baseline(self, row: dict[str, Any]) -> RBACBaselineRecord:
+        return RBACBaselineRecord(
+            baseline_id=row["baseline_id"],
+            cluster_id=row["cluster_id"],
+            scope_type=row["scope_type"],
+            namespace=row["namespace"],
+            service_account_id=row["service_account_id"],
+            service_account_name=row["service_account_name"],
+            observation_start=row["observation_start"],
+            observation_end=row["observation_end"],
+            observed_operations=row["observed_operations"] or [],
+            granted_permissions=row["granted_permissions"] or [],
+            role_binding_versions=row["role_binding_versions"] or {},
+            audit_coverage=row["audit_coverage"] or {},
+            notes=row["notes"],
+            created_at=row["created_at"],
+        )
+
+    def get_rbac_baseline(self, baseline_id: str) -> RBACBaselineRecord | None:
+        with self._pool.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT * FROM rbac_baselines WHERE baseline_id = %s", (baseline_id,))
+                row = cur.fetchone()
+        return self._row_to_rbac_baseline(row) if row else None
+
+    def list_rbac_baselines(
+        self, *, cluster_id: str | None = None, namespace: str | None = None, limit: int = 50
+    ) -> list[RBACBaselineRecord]:
+        clauses: list[str] = []
+        vals: list[Any] = []
+        if cluster_id:
+            clauses.append("cluster_id = %s")
+            vals.append(cluster_id)
+        if namespace:
+            clauses.append("namespace = %s")
+            vals.append(namespace)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        vals.append(min(max(limit, 1), 100))
+        with self._pool.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    f"SELECT * FROM rbac_baselines {where} ORDER BY created_at DESC LIMIT %s",
+                    vals,
+                )
+                rows = cur.fetchall()
+        return [self._row_to_rbac_baseline(r) for r in rows]
+
+    def save_rbac_drift_events(self, events: list[RBACDriftEventRecord]) -> None:
+        if not events:
+            return
+        with self._pool.connection() as conn:
+            with conn.cursor() as cur:
+                for ev in events:
+                    cur.execute(
+                        """
+                        INSERT INTO rbac_drift_events (
+                            drift_event_id, baseline_id, cluster_id, namespace, service_account_id, service_account_name,
+                            comparison_start, comparison_end, drift_category, drift_type,
+                            api_group, resource, subresource, verb, target_namespace, authorization_decision,
+                            baseline_state, current_state, misleading_flags, investigation_status,
+                            latest_analysis_id, latest_recommendation_id, detected_at, updated_at
+                        ) VALUES (
+                            %s, %s, %s, %s, %s, %s,
+                            %s, %s, %s, %s,
+                            %s, %s, %s, %s, %s, %s,
+                            %s, %s, %s, %s,
+                            %s, %s, %s, %s
+                        )
+                        """,
+                        (
+                            ev.drift_event_id,
+                            ev.baseline_id,
+                            ev.cluster_id,
+                            ev.namespace,
+                            ev.service_account_id,
+                            ev.service_account_name,
+                            ev.comparison_start,
+                            ev.comparison_end,
+                            ev.drift_category,
+                            ev.drift_type,
+                            ev.api_group,
+                            ev.resource,
+                            ev.subresource,
+                            ev.verb,
+                            ev.target_namespace,
+                            ev.authorization_decision,
+                            Jsonb(ev.baseline_state) if ev.baseline_state is not None else None,
+                            Jsonb(ev.current_state),
+                            Jsonb(ev.misleading_flags),
+                            ev.investigation_status,
+                            ev.latest_analysis_id,
+                            ev.latest_recommendation_id,
+                            ev.detected_at,
+                            ev.updated_at,
+                        ),
+                    )
+            conn.commit()
+
+    def _row_to_rbac_drift(self, row: dict[str, Any]) -> RBACDriftEventRecord:
+        return RBACDriftEventRecord(
+            drift_event_id=row["drift_event_id"],
+            baseline_id=row["baseline_id"],
+            cluster_id=row["cluster_id"],
+            namespace=row["namespace"],
+            service_account_id=row["service_account_id"],
+            service_account_name=row["service_account_name"],
+            comparison_start=row["comparison_start"],
+            comparison_end=row["comparison_end"],
+            drift_category=row["drift_category"],
+            drift_type=row["drift_type"],
+            api_group=row["api_group"],
+            resource=row["resource"],
+            subresource=row["subresource"],
+            verb=row["verb"],
+            target_namespace=row["target_namespace"],
+            authorization_decision=row["authorization_decision"],
+            baseline_state=row["baseline_state"],
+            current_state=row["current_state"] or {},
+            misleading_flags=row["misleading_flags"] or [],
+            investigation_status=row["investigation_status"],
+            latest_analysis_id=row["latest_analysis_id"],
+            latest_recommendation_id=row["latest_recommendation_id"],
+            detected_at=row["detected_at"],
+            updated_at=row["updated_at"],
+        )
+
+    def get_rbac_drift_event(self, drift_event_id: str) -> RBACDriftEventRecord | None:
+        with self._pool.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT * FROM rbac_drift_events WHERE drift_event_id = %s", (drift_event_id,))
+                row = cur.fetchone()
+        return self._row_to_rbac_drift(row) if row else None
+
+    def list_rbac_drift_events(
+        self,
+        *,
+        cluster_id: str | None = None,
+        namespace: str | None = None,
+        baseline_id: str | None = None,
+        drift_category: str | None = None,
+        limit: int = 100,
+    ) -> list[RBACDriftEventRecord]:
+        clauses: list[str] = []
+        vals: list[Any] = []
+        if cluster_id:
+            clauses.append("cluster_id = %s")
+            vals.append(cluster_id)
+        if namespace:
+            clauses.append("namespace = %s")
+            vals.append(namespace)
+        if baseline_id:
+            clauses.append("baseline_id = %s")
+            vals.append(baseline_id)
+        if drift_category:
+            clauses.append("drift_category = %s")
+            vals.append(drift_category)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        vals.append(min(max(limit, 1), 200))
+        with self._pool.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    f"SELECT * FROM rbac_drift_events {where} ORDER BY detected_at DESC LIMIT %s",
+                    vals,
+                )
+                rows = cur.fetchall()
+        return [self._row_to_rbac_drift(r) for r in rows]
+
+    def update_rbac_drift_investigation(
+        self,
+        drift_event_id: str,
+        *,
+        investigation_status: str,
+        analysis_id: str | None = None,
+        recommendation_id: str | None = None,
+    ) -> None:
+        with self._pool.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    UPDATE rbac_drift_events
+                    SET investigation_status = %s,
+                        latest_analysis_id = COALESCE(%s, latest_analysis_id),
+                        latest_recommendation_id = COALESCE(%s, latest_recommendation_id),
+                        updated_at = NOW()
+                    WHERE drift_event_id = %s
+                    """,
+                    (investigation_status, analysis_id, recommendation_id, drift_event_id),
+                )
+            conn.commit()
+
 
 class InMemoryAIRepository(AIRepository):
     """Lightweight in-memory repository used exclusively for isolated unit tests."""
@@ -860,6 +1217,8 @@ class InMemoryAIRepository(AIRepository):
         self._tool_calls: dict[str, list[ToolCallAuditRecord]] = {}
         self._baselines: dict[str, BaselineRecord] = {}
         self._drifts: dict[str, DriftEventRecord] = {}
+        self._rbac_baselines: dict[str, RBACBaselineRecord] = {}
+        self._rbac_drifts: dict[str, RBACDriftEventRecord] = {}
 
     def ping(self) -> bool:
         return True
@@ -881,15 +1240,29 @@ class InMemoryAIRepository(AIRepository):
                 cnt += 1
         return cnt
 
-    def has_active_duplicate(self, *, workflow: str, cluster_id: str, workload_id: str, target_policy_id: str | None, drift_event_id: str | None) -> str | None:
+    def has_active_duplicate(
+        self,
+        *,
+        workflow: str,
+        cluster_id: str,
+        workload_id: str,
+        service_account_id: str | None = None,
+        target_policy_id: str | None = None,
+        target_role_id: str | None = None,
+        drift_event_id: str | None = None,
+        rbac_drift_event_id: str | None = None,
+    ) -> str | None:
         for run in self._runs.values():
             if (
                 run.status in ("queued", "running")
                 and run.workflow == workflow
                 and run.cluster_id == cluster_id
                 and run.workload_id == workload_id
+                and (run.service_account_id or "") == (service_account_id or "")
                 and (run.target_policy_id or "") == (target_policy_id or "")
+                and (run.target_role_id or "") == (target_role_id or "")
                 and (run.drift_event_id or "") == (drift_event_id or "")
+                and (run.rbac_drift_event_id or "") == (rbac_drift_event_id or "")
             ):
                 return run.analysis_id
         return None
@@ -923,12 +1296,25 @@ class InMemoryAIRepository(AIRepository):
                 break
         return copy
 
-    def list_analysis_runs(self, *, cluster_id: str | None = None, workload_id: str | None = None, workflow: str | None = None, limit: int = 50) -> list[AnalysisRunRecord]:
+    def list_analysis_runs(
+        self,
+        *,
+        cluster_id: str | None = None,
+        security_domain: str | None = None,
+        workload_id: str | None = None,
+        service_account_id: str | None = None,
+        workflow: str | None = None,
+        limit: int = 50,
+    ) -> list[AnalysisRunRecord]:
         items = [self.get_analysis_run(rid) for rid in self._runs]
         filtered = [
-            r for r in items if r is not None
+            r
+            for r in items
+            if r is not None
             and (not cluster_id or r.cluster_id == cluster_id)
+            and (not security_domain or r.security_domain == security_domain)
             and (not workload_id or r.workload_id == workload_id)
+            and (not service_account_id or r.service_account_id == service_account_id)
             and (not workflow or r.workflow == workflow)
         ]
         filtered.sort(key=lambda r: r.created_at, reverse=True)
@@ -941,19 +1327,33 @@ class InMemoryAIRepository(AIRepository):
         r = self._recs.get(recommendation_id)
         return r.model_copy(deep=True) if r else None
 
-    def list_recommendations(self, *, cluster_id: str | None = None, workload_id: str | None = None, workflow: str | None = None, review_status: str | None = None, limit: int = 50) -> list[RecommendationRecord]:
+    def list_recommendations(
+        self,
+        *,
+        cluster_id: str | None = None,
+        security_domain: str | None = None,
+        workload_id: str | None = None,
+        service_account_id: str | None = None,
+        workflow: str | None = None,
+        review_status: str | None = None,
+        limit: int = 50,
+    ) -> list[RecommendationRecord]:
         items = [
             r.model_copy(deep=True)
             for r in self._recs.values()
             if (not cluster_id or r.cluster_id == cluster_id)
+            and (not security_domain or r.security_domain == security_domain)
             and (not workload_id or r.workload_id == workload_id)
+            and (not service_account_id or r.service_account_id == service_account_id)
             and (not workflow or r.workflow == workflow)
             and (not review_status or r.review_status == review_status)
         ]
         items.sort(key=lambda r: r.created_at, reverse=True)
         return items[:limit]
 
-    def update_recommendation_review(self, recommendation_id: str, *, review_status: ReviewStatus, review_note: str) -> RecommendationRecord | None:
+    def update_recommendation_review(
+        self, recommendation_id: str, *, review_status: ReviewStatus, review_note: str
+    ) -> RecommendationRecord | None:
         rec = self._recs.get(recommendation_id)
         if not rec:
             return None
@@ -970,7 +1370,9 @@ class InMemoryAIRepository(AIRepository):
         b = self._baselines.get(baseline_id)
         return b.model_copy(deep=True) if b else None
 
-    def list_baselines(self, *, cluster_id: str | None = None, namespace: str | None = None, limit: int = 50) -> list[BaselineRecord]:
+    def list_baselines(
+        self, *, cluster_id: str | None = None, namespace: str | None = None, limit: int = 50
+    ) -> list[BaselineRecord]:
         items = [
             b.model_copy(deep=True)
             for b in self._baselines.values()
@@ -987,7 +1389,14 @@ class InMemoryAIRepository(AIRepository):
         d = self._drifts.get(drift_event_id)
         return d.model_copy(deep=True) if d else None
 
-    def list_drift_events(self, *, cluster_id: str | None = None, namespace: str | None = None, baseline_id: str | None = None, limit: int = 100) -> list[DriftEventRecord]:
+    def list_drift_events(
+        self,
+        *,
+        cluster_id: str | None = None,
+        namespace: str | None = None,
+        baseline_id: str | None = None,
+        limit: int = 100,
+    ) -> list[DriftEventRecord]:
         items = [
             d.model_copy(deep=True)
             for d in self._drifts.values()
@@ -998,8 +1407,81 @@ class InMemoryAIRepository(AIRepository):
         items.sort(key=lambda d: d.detected_at, reverse=True)
         return items[:limit]
 
-    def update_drift_investigation(self, drift_event_id: str, *, investigation_status: str, analysis_id: str | None = None, recommendation_id: str | None = None) -> None:
+    def update_drift_investigation(
+        self,
+        drift_event_id: str,
+        *,
+        investigation_status: str,
+        analysis_id: str | None = None,
+        recommendation_id: str | None = None,
+    ) -> None:
         ev = self._drifts.get(drift_event_id)
+        if not ev:
+            return
+        ev.investigation_status = investigation_status
+        if analysis_id:
+            ev.latest_analysis_id = analysis_id
+        if recommendation_id:
+            ev.latest_recommendation_id = recommendation_id
+        ev.updated_at = datetime.now(timezone.utc)
+
+    # ---- Phase 7B: In-memory RBAC Baselines & RBAC Drift ----
+
+    def save_rbac_baseline(self, baseline: RBACBaselineRecord) -> None:
+        self._rbac_baselines[baseline.baseline_id] = baseline.model_copy(deep=True)
+
+    def get_rbac_baseline(self, baseline_id: str) -> RBACBaselineRecord | None:
+        b = self._rbac_baselines.get(baseline_id)
+        return b.model_copy(deep=True) if b else None
+
+    def list_rbac_baselines(
+        self, *, cluster_id: str | None = None, namespace: str | None = None, limit: int = 50
+    ) -> list[RBACBaselineRecord]:
+        items = [
+            b.model_copy(deep=True)
+            for b in self._rbac_baselines.values()
+            if (not cluster_id or b.cluster_id == cluster_id) and (not namespace or b.namespace == namespace)
+        ]
+        items.sort(key=lambda b: b.created_at, reverse=True)
+        return items[:limit]
+
+    def save_rbac_drift_events(self, events: list[RBACDriftEventRecord]) -> None:
+        for ev in events:
+            self._rbac_drifts[ev.drift_event_id] = ev.model_copy(deep=True)
+
+    def get_rbac_drift_event(self, drift_event_id: str) -> RBACDriftEventRecord | None:
+        d = self._rbac_drifts.get(drift_event_id)
+        return d.model_copy(deep=True) if d else None
+
+    def list_rbac_drift_events(
+        self,
+        *,
+        cluster_id: str | None = None,
+        namespace: str | None = None,
+        baseline_id: str | None = None,
+        drift_category: str | None = None,
+        limit: int = 100,
+    ) -> list[RBACDriftEventRecord]:
+        items = [
+            d.model_copy(deep=True)
+            for d in self._rbac_drifts.values()
+            if (not cluster_id or d.cluster_id == cluster_id)
+            and (not namespace or d.namespace == namespace)
+            and (not baseline_id or d.baseline_id == baseline_id)
+            and (not drift_category or d.drift_category == drift_category)
+        ]
+        items.sort(key=lambda d: d.detected_at, reverse=True)
+        return items[:limit]
+
+    def update_rbac_drift_investigation(
+        self,
+        drift_event_id: str,
+        *,
+        investigation_status: str,
+        analysis_id: str | None = None,
+        recommendation_id: str | None = None,
+    ) -> None:
+        ev = self._rbac_drifts.get(drift_event_id)
         if not ev:
             return
         ev.investigation_status = investigation_status
