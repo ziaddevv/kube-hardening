@@ -9,8 +9,8 @@ import {
   useRecommendations,
   useUpdateRecommendationReview,
 } from '../../hooks/useAiApi';
-import { useNamespaces, useWorkloadPolicies, useWorkloads } from '../../hooks/useApi';
-import type { RecommendationRecord, ReviewStatus, WorkflowType } from '../../types/ai';
+import { useNamespaces, useServiceAccounts, useWorkloadPolicies, useWorkloads } from '../../hooks/useApi';
+import type { RecommendationRecord, ReviewStatus, SecurityDomain, WorkflowType } from '../../types/ai';
 import type { TimeRangeSelection } from '../../types/api';
 import { formatTimestamp } from '../../utils/format';
 import { Badge, Button, Card, EmptyState, ErrorState, LoadingState, NoticeBanner } from '../../components/ui/Primitives';
@@ -66,17 +66,30 @@ export const RecommendationsPage: React.FC = () => {
   const [reviewStatus, setReviewStatus] = useState<ReviewStatus>('pending_review');
   const [reviewNote, setReviewNote] = useState('');
 
-  // Inline launcher state so users can start a recommendation directly from this page
-  const [launchNamespace, setLaunchNamespace] = useState<string>(globalNamespace || 'boutique');
+  // Inline launcher state so users can start a Network or RBAC recommendation directly from this page
+  const initialDomain: SecurityDomain = searchParams.get('domain') === 'rbac' ? 'rbac' : 'network';
+  const initialSaParam = searchParams.get('sa') || '';
+  const [launchDomain, setLaunchDomain] = useState<SecurityDomain>(initialDomain);
+  const [domainFilter, setDomainFilter] = useState<string>('');
+  const [launchNamespace, setLaunchNamespace] = useState<string>(
+    initialDomain === 'rbac' ? 'argus-rbac-test' : globalNamespace || 'boutique',
+  );
   const [launchWorkloadId, setLaunchWorkloadId] = useState<string>('');
-  const [launchWorkflow, setLaunchWorkflow] = useState<WorkflowType>('policy_creation');
-  const [launchWindow, setLaunchWindow] = useState<string>('15m');
+  const [launchSaId, setLaunchSaId] = useState<string>(initialSaParam);
+  const [launchWorkflow, setLaunchWorkflow] = useState<WorkflowType>(
+    initialDomain === 'rbac' ? 'role_refinement' : 'policy_creation',
+  );
+  const [launchWindow, setLaunchWindow] = useState<string>(initialDomain === 'rbac' ? '1h' : '15m');
   const [launchPolicyId, setLaunchPolicyId] = useState<string>('');
   const [activeAnalysisId, setActiveAnalysisId] = useState<string | null>(null);
 
   const aiStatusQuery = useAIStatus(true);
   const namespacesQuery = useNamespaces(clusterId);
   const workloadsQuery = useWorkloads(
+    { clusterId, namespace: launchNamespace || undefined, limit: 100 },
+    false,
+  );
+  const serviceAccountsQuery = useServiceAccounts(
     { clusterId, namespace: launchNamespace || undefined, limit: 100 },
     false,
   );
@@ -90,6 +103,7 @@ export const RecommendationsPage: React.FC = () => {
   const recsQuery = useRecommendations(
     {
       clusterId,
+      securityDomain: (domainFilter || undefined) as SecurityDomain | undefined,
       workflow: workflowFilter || undefined,
       reviewStatus: reviewFilter || undefined,
       limit: 50,
@@ -101,12 +115,13 @@ export const RecommendationsPage: React.FC = () => {
   const items = recsQuery.data?.recommendations ?? [];
   const namespaces = namespacesQuery.data?.namespaces ?? [];
   const workloads = workloadsQuery.data?.workloads ?? [];
+  const serviceAccounts = serviceAccountsQuery.data?.service_accounts ?? [];
   const candidatePolicies = candidatePoliciesQuery.data?.candidate_policies ?? [];
   const aiStatus = aiStatusQuery.data;
   const activeRun = activeRunQuery.data?.analysis;
   const selectedParam = searchParams.get('selected');
 
-  // Auto-select first workload when namespace changes or loads
+  // Auto-select first workload / ServiceAccount when namespace changes or loads
   useEffect(() => {
     if (workloads.length === 0) {
       setLaunchWorkloadId('');
@@ -118,6 +133,17 @@ export const RecommendationsPage: React.FC = () => {
     }
   }, [workloads, launchWorkloadId]);
 
+  useEffect(() => {
+    if (serviceAccounts.length === 0) {
+      if (!initialSaParam) setLaunchSaId('');
+      return;
+    }
+    if (!serviceAccounts.some((s) => s.id === launchSaId)) {
+      const preferred = serviceAccounts.find((s) => s.name === 'pod-observer') ?? serviceAccounts[0]!;
+      setLaunchSaId(preferred.id);
+    }
+  }, [serviceAccounts, launchSaId, initialSaParam]);
+
   // Refresh recommendations immediately once the active run completes
   useEffect(() => {
     if (activeRun && (activeRun.status === 'completed' || activeRun.status === 'insufficient_evidence')) {
@@ -125,8 +151,44 @@ export const RecommendationsPage: React.FC = () => {
     }
   }, [activeRun?.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const handleDomainSwitch = (d: SecurityDomain) => {
+    setLaunchDomain(d);
+    if (d === 'rbac') {
+      setLaunchWorkflow('role_refinement');
+      setLaunchWindow('1h');
+      if (namespaces.some((n) => n.name === 'argus-rbac-test')) {
+        setLaunchNamespace('argus-rbac-test');
+      }
+    } else {
+      setLaunchWorkflow('policy_creation');
+      setLaunchWindow('15m');
+      if (namespaces.some((n) => n.name === 'boutique')) {
+        setLaunchNamespace('boutique');
+      }
+    }
+  };
+
   const handleStartAnalysis = () => {
-    if (!launchWorkloadId || !aiStatus?.provider_configured) return;
+    if (!aiStatus?.provider_configured) return;
+    if (launchDomain === 'rbac') {
+      if (!launchSaId) return;
+      createAnalysisMutation.mutate(
+        {
+          workflow: launchWorkflow,
+          cluster_id: clusterId,
+          service_account_id: launchSaId,
+          observation_window: { preset: launchWindow as TimeRangeSelection['preset'], window: launchWindow },
+          confirm_cloud_submission: true,
+        },
+        {
+          onSuccess: (res) => {
+            setActiveAnalysisId(res.analysis.analysis_id);
+          },
+        },
+      );
+      return;
+    }
+    if (!launchWorkloadId) return;
     const polId =
       launchWorkflow === 'policy_refinement'
         ? launchPolicyId || (candidatePolicies[0]?.uid ? `${clusterId}:${candidatePolicies[0].uid}` : null)
@@ -207,6 +269,26 @@ export const RecommendationsPage: React.FC = () => {
               <Sparkles className="h-4 w-4 text-accent" />
               <span>Start Recommendation Process</span>
             </div>
+            <div className="flex items-center gap-1 rounded-md border border-border bg-surface p-0.5">
+              <button
+                type="button"
+                onClick={() => handleDomainSwitch('network')}
+                className={`rounded px-2.5 py-1 text-[11px] font-medium ${
+                  launchDomain === 'network' ? 'bg-accent/15 text-accent' : 'text-fg-muted hover:text-fg'
+                }`}
+              >
+                NetworkPolicy
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDomainSwitch('rbac')}
+                className={`rounded px-2.5 py-1 text-[11px] font-medium ${
+                  launchDomain === 'rbac' ? 'bg-accent/15 text-accent' : 'text-fg-muted hover:text-fg'
+                }`}
+              >
+                RBAC
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
@@ -227,25 +309,47 @@ export const RecommendationsPage: React.FC = () => {
               </select>
             </label>
 
-            <label className="space-y-1">
-              <span className="text-[11px] text-fg-muted">Target Workload</span>
-              <select
-                aria-label="Analysis workload"
-                value={launchWorkloadId}
-                onChange={(e) => setLaunchWorkloadId(e.target.value)}
-                className="h-8 w-full rounded border border-border bg-surface px-2.5 text-xs text-fg"
-              >
-                {workloads.length === 0 ? (
-                  <option value="">No workloads in scope</option>
-                ) : (
-                  workloads.map((w) => (
-                    <option key={w.id} value={w.id}>
-                      {w.namespace}/{w.name} ({w.kind})
-                    </option>
-                  ))
-                )}
-              </select>
-            </label>
+            {launchDomain === 'network' ? (
+              <label className="space-y-1">
+                <span className="text-[11px] text-fg-muted">Target Workload</span>
+                <select
+                  aria-label="Analysis workload"
+                  value={launchWorkloadId}
+                  onChange={(e) => setLaunchWorkloadId(e.target.value)}
+                  className="h-8 w-full rounded border border-border bg-surface px-2.5 text-xs text-fg"
+                >
+                  {workloads.length === 0 ? (
+                    <option value="">No workloads in scope</option>
+                  ) : (
+                    workloads.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.namespace}/{w.name} ({w.kind})
+                      </option>
+                    ))
+                  )}
+                </select>
+              </label>
+            ) : (
+              <label className="space-y-1">
+                <span className="text-[11px] text-fg-muted">Target ServiceAccount</span>
+                <select
+                  aria-label="Analysis ServiceAccount"
+                  value={launchSaId}
+                  onChange={(e) => setLaunchSaId(e.target.value)}
+                  className="h-8 w-full rounded border border-border bg-surface px-2.5 text-xs font-mono text-fg"
+                >
+                  {serviceAccounts.length === 0 ? (
+                    <option value="">No ServiceAccounts in scope</option>
+                  ) : (
+                    serviceAccounts.map((sa) => (
+                      <option key={sa.id} value={sa.id}>
+                        {sa.namespace}/{sa.name} ({sa.binding_count}b)
+                      </option>
+                    ))
+                  )}
+                </select>
+              </label>
+            )}
 
             <label className="space-y-1">
               <span className="text-[11px] text-fg-muted">Workflow</span>
@@ -255,9 +359,18 @@ export const RecommendationsPage: React.FC = () => {
                 onChange={(e) => setLaunchWorkflow(e.target.value as WorkflowType)}
                 className="h-8 w-full rounded border border-border bg-surface px-2.5 text-xs text-fg"
               >
-                <option value="policy_creation">Policy Creation</option>
-                <option value="policy_refinement">Policy Refinement</option>
-                <option value="drift_investigation">Drift Investigation</option>
+                {launchDomain === 'network' ? (
+                  <>
+                    <option value="policy_creation">Policy Creation</option>
+                    <option value="policy_refinement">Policy Refinement</option>
+                    <option value="drift_investigation">Drift Investigation</option>
+                  </>
+                ) : (
+                  <>
+                    <option value="role_creation">Role Creation</option>
+                    <option value="role_refinement">Role Refinement</option>
+                  </>
+                )}
               </select>
             </label>
 
@@ -303,7 +416,7 @@ export const RecommendationsPage: React.FC = () => {
             <Button
               variant="primary"
               disabled={
-                !launchWorkloadId ||
+                (launchDomain === 'network' ? !launchWorkloadId : !launchSaId) ||
                 !aiStatus?.provider_configured ||
                 createAnalysisMutation.isPending
               }
@@ -366,6 +479,17 @@ export const RecommendationsPage: React.FC = () => {
 
         <Card className="flex flex-wrap items-center gap-2 p-3">
           <select
+            aria-label="Filter recommendations by domain"
+            value={domainFilter}
+            onChange={(e) => setDomainFilter(e.target.value)}
+            className="h-8 rounded border border-border bg-surface px-2.5 text-xs text-fg"
+          >
+            <option value="">All domains</option>
+            <option value="network">NetworkPolicy</option>
+            <option value="rbac">RBAC</option>
+          </select>
+
+          <select
             aria-label="Filter recommendations by workflow"
             value={workflowFilter}
             onChange={(e) => setWorkflowFilter(e.target.value)}
@@ -375,6 +499,9 @@ export const RecommendationsPage: React.FC = () => {
             <option value="policy_creation">Policy Creation</option>
             <option value="policy_refinement">Policy Refinement</option>
             <option value="drift_investigation">Drift Investigation</option>
+            <option value="role_creation">Role Creation</option>
+            <option value="role_refinement">Role Refinement</option>
+            <option value="rbac_drift_investigation">RBAC Drift Investigation</option>
           </select>
 
           <select
@@ -507,6 +634,39 @@ export const RecommendationsPage: React.FC = () => {
               <div className="text-xs font-semibold text-fg">Summary</div>
               <p className="text-xs leading-relaxed text-fg break-words">{selected.summary}</p>
             </div>
+
+            {selected.security_domain === 'rbac' && selected.permission_diff && (
+              <div className="rounded-md border border-border bg-surface p-3 space-y-2 text-xs">
+                <div className="font-semibold text-fg">Permission Diff</div>
+                <div className="grid grid-cols-2 gap-2 font-mono text-[11px]">
+                  <div>
+                    <span className="text-rose-500">Removed ({selected.permission_diff.removed?.length ?? 0})</span>
+                    {(selected.permission_diff.removed ?? []).slice(0, 6).map((p) => (
+                      <div key={p} className="truncate text-fg-muted">- {p}</div>
+                    ))}
+                  </div>
+                  <div>
+                    <span className="text-emerald-500">Retained ({selected.permission_diff.retained?.length ?? 0})</span>
+                    {(selected.permission_diff.retained ?? []).slice(0, 6).map((p) => (
+                      <div key={p} className="truncate text-fg-muted">✓ {p}</div>
+                    ))}
+                  </div>
+                </div>
+                {(selected.permission_diff.denied_not_granted?.length ?? 0) > 0 && (
+                  <div className="text-[11px] text-amber-500">
+                    Denied requests intentionally not granted:{' '}
+                    <span className="font-mono">{selected.permission_diff.denied_not_granted!.join(', ')}</span>
+                  </div>
+                )}
+                {(selected.affected_subjects?.length ?? 0) > 0 && (
+                  <div className="flex flex-wrap gap-1 pt-1">
+                    {selected.affected_subjects!.map((s) => (
+                      <Badge key={s} tone="neutral">{s}</Badge>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Preliminary Validation Result */}
             <div className="rounded-md border border-border p-3 space-y-2 text-xs">

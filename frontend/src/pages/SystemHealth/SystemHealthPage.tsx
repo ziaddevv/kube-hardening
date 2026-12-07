@@ -61,7 +61,7 @@ export const SystemHealthPage: React.FC = () => {
       </div>
 
       {/* Subsystem Status Grid */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <Card className="p-4 space-y-2">
           <div className="flex items-center justify-between text-xs font-medium text-fg-muted">
             <span>API &amp; PostgreSQL</span>
@@ -130,6 +130,27 @@ export const SystemHealthPage: React.FC = () => {
             <div>Unnormalized raw: {formatNumber(st.processing.unnormalized_raw_flows)}</div>
             <div>Unaggregated norm: {formatNumber(st.processing.unaggregated_normalized_flows)}</div>
             <div>Unresolved identities: {formatNumber(st.processing.unresolved_identities)}</div>
+          </div>
+        </Card>
+
+        <Card className="p-4 space-y-2">
+          <div className="flex items-center justify-between text-xs font-medium text-fg-muted">
+            <span>API Audit Collection</span>
+            <ShieldCheck className="h-4 w-4" />
+          </div>
+          <Badge tone={statusTone(st.audit?.status ?? 'unknown')}>{st.audit?.status ?? 'unknown'}</Badge>
+          <div className="space-y-0.5 text-[11px] text-fg-muted font-mono">
+            <div>Events (1h): {formatNumber(st.audit?.audit_events_last_hour ?? 0)}</div>
+            <div>
+              Lag:{' '}
+              {st.audit?.seconds_since_last_audit !== undefined
+                ? `${st.audit.seconds_since_last_audit}s`
+                : '—'}
+            </div>
+            <div>
+              Backlog: {formatNumber((st.audit?.unnormalized_audit_events ?? 0) + (st.audit?.unaggregated_audit_events ?? 0))} · Drops (24h):{' '}
+              {formatNumber(st.audit?.audit_dropped_24h ?? 0)}
+            </div>
           </div>
         </Card>
       </div>

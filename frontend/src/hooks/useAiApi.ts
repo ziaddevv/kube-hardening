@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { aiClient } from '../api/aiClient';
-import type { ReviewStatus, WorkflowType } from '../types/ai';
+import type { ReviewStatus, SecurityDomain, WorkflowType } from '../types/ai';
 import type { TimeRangeSelection } from '../types/api';
 
 export function useAIStatus(autoRefresh = true) {
@@ -34,7 +34,14 @@ export function useClearAICredentials() {
 }
 
 export function useAnalyses(
-  params: { clusterId?: string; workloadId?: string; workflow?: string; limit?: number },
+  params: {
+    clusterId?: string;
+    securityDomain?: SecurityDomain;
+    workloadId?: string;
+    serviceAccountId?: string;
+    workflow?: string;
+    limit?: number;
+  },
   pollFast = false,
 ) {
   return useQuery({
@@ -59,7 +66,15 @@ export function useAnalysisDetail(analysisId: string | null) {
 }
 
 export function useRecommendations(
-  params: { clusterId?: string; workloadId?: string; workflow?: string; reviewStatus?: string; limit?: number },
+  params: {
+    clusterId?: string;
+    securityDomain?: SecurityDomain;
+    workloadId?: string;
+    serviceAccountId?: string;
+    workflow?: string;
+    reviewStatus?: string;
+    limit?: number;
+  },
   autoRefresh = true,
 ) {
   return useQuery({
@@ -76,16 +91,20 @@ export function useCreateAnalysis() {
     mutationFn: (payload: {
       workflow: WorkflowType;
       cluster_id: string;
-      workload_id: string;
+      workload_id?: string | null;
+      service_account_id?: string | null;
       observation_window?: TimeRangeSelection;
       target_policy_id?: string | null;
+      target_role_id?: string | null;
       drift_event_id?: string | null;
+      rbac_drift_event_id?: string | null;
       confirm_cloud_submission: boolean;
     }) => aiClient.createAnalysis(payload),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['ai-analyses'] });
       void qc.invalidateQueries({ queryKey: ['ai-recommendations'] });
       void qc.invalidateQueries({ queryKey: ['ai-drift-events'] });
+      void qc.invalidateQueries({ queryKey: ['ai-rbac-drift-events'] });
     },
   });
 }
@@ -141,6 +160,50 @@ export function useCheckDrift() {
     mutationFn: aiClient.checkDrift,
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['ai-drift-events'] });
+    },
+  });
+}
+
+// ---- Phase 7B: RBAC Baselines & RBAC Drift Hooks ----
+
+export function useRBACBaselines(params: { clusterId?: string; namespace?: string }) {
+  return useQuery({
+    queryKey: ['ai-rbac-baselines', params],
+    queryFn: ({ signal }) => aiClient.listRBACBaselines(params, signal),
+    staleTime: 10_000,
+  });
+}
+
+export function useCreateRBACBaseline() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: aiClient.createRBACBaseline,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['ai-rbac-baselines'] });
+    },
+  });
+}
+
+export function useRBACDriftEvents(params: {
+  clusterId?: string;
+  namespace?: string;
+  baselineId?: string;
+  driftCategory?: string;
+}) {
+  return useQuery({
+    queryKey: ['ai-rbac-drift-events', params],
+    queryFn: ({ signal }) => aiClient.listRBACDriftEvents(params, signal),
+    refetchInterval: 10_000,
+    refetchIntervalInBackground: false,
+  });
+}
+
+export function useCheckRBACDrift() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: aiClient.checkRBACDrift,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['ai-rbac-drift-events'] });
     },
   });
 }

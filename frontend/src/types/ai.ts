@@ -1,4 +1,12 @@
-export type WorkflowType = 'policy_creation' | 'policy_refinement' | 'drift_investigation';
+export type SecurityDomain = 'network' | 'rbac';
+
+export type WorkflowType =
+  | 'policy_creation'
+  | 'policy_refinement'
+  | 'drift_investigation'
+  | 'role_creation'
+  | 'role_refinement'
+  | 'rbac_drift_investigation';
 
 export type AnalysisRunStatus =
   | 'queued'
@@ -57,14 +65,20 @@ export interface ToolCallAuditRecord {
 
 export interface AnalysisRunRecord {
   analysis_id: string;
+  security_domain?: SecurityDomain;
   workflow: WorkflowType;
   cluster_id: string;
   workload_id: string;
   workload_namespace: string;
   workload_name: string;
+  service_account_id?: string | null;
+  service_account_namespace?: string;
+  service_account_name?: string;
   observation_window: Record<string, unknown>;
   target_policy_id?: string | null;
+  target_role_id?: string | null;
   drift_event_id?: string | null;
+  rbac_drift_event_id?: string | null;
   model_provider: string;
   model_name: string;
   prompt_version: string;
@@ -117,6 +131,7 @@ export interface ValidationResult {
 
 export interface RecommendationRecord {
   schema_version: string;
+  security_domain?: SecurityDomain;
   recommendation_id: string;
   analysis_id: string;
   workflow: WorkflowType;
@@ -124,6 +139,9 @@ export interface RecommendationRecord {
   workload_id: string;
   workload_namespace: string;
   workload_name: string;
+  service_account_id?: string | null;
+  service_account_namespace?: string;
+  service_account_name?: string;
   observation_window: Record<string, unknown>;
   analysis_status: RecommendationAnalysisStatus;
   summary: string;
@@ -136,6 +154,19 @@ export interface RecommendationRecord {
   original_policy_yaml?: string | null;
   proposed_policy_yaml?: string | null;
   policy_diff?: string | null;
+  current_permissions?: Array<Record<string, unknown>> | null;
+  observed_operations?: Array<Record<string, unknown>> | null;
+  proposed_permissions?: Array<Record<string, unknown>> | null;
+  original_manifests?: Array<Record<string, unknown>> | null;
+  proposed_manifests?: Array<Record<string, unknown>> | null;
+  permission_diff?: {
+    added?: string[];
+    removed?: string[];
+    retained?: string[];
+    unobserved_retained?: string[];
+    denied_not_granted?: string[];
+  } | null;
+  affected_subjects?: string[] | null;
   potential_impact: string[];
   uncertainties: string[];
   additional_information_required: string[];
@@ -186,6 +217,50 @@ export interface DriftEventRecord {
   verdict_summary: Record<string, unknown>;
   baseline_observation?: Record<string, unknown> | null;
   current_observation: Record<string, unknown>;
+  misleading_flags: string[];
+  investigation_status: string;
+  latest_analysis_id?: string | null;
+  latest_recommendation_id?: string | null;
+  detected_at: string;
+  updated_at: string;
+}
+
+export interface RBACBaselineRecord {
+  baseline_id: string;
+  cluster_id: string;
+  scope_type: 'service_account' | 'namespace';
+  namespace: string;
+  service_account_id?: string | null;
+  service_account_name?: string | null;
+  observation_start: string;
+  observation_end: string;
+  observed_operations: Array<Record<string, unknown>>;
+  granted_permissions: Array<Record<string, unknown>>;
+  role_binding_versions: Record<string, string>;
+  audit_coverage: Record<string, unknown>;
+  notes: string;
+  created_at: string;
+}
+
+export interface RBACDriftEventRecord {
+  drift_event_id: string;
+  baseline_id: string;
+  cluster_id: string;
+  namespace: string;
+  service_account_id: string;
+  service_account_name: string;
+  comparison_start: string;
+  comparison_end: string;
+  drift_category: 'runtime_permission_usage' | 'rbac_configuration';
+  drift_type: string;
+  api_group: string;
+  resource: string;
+  subresource: string;
+  verb: string;
+  target_namespace: string;
+  authorization_decision: string;
+  baseline_state?: Record<string, unknown> | null;
+  current_state: Record<string, unknown>;
   misleading_flags: string[];
   investigation_status: string;
   latest_analysis_id?: string | null;

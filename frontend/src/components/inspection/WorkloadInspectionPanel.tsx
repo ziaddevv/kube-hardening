@@ -9,6 +9,7 @@ import {
   Copy,
   FileJson,
   History,
+  KeyRound,
   Network,
   Shield,
   Sparkles,
@@ -36,8 +37,18 @@ import { Badge, Button, EmptyState, ErrorState, KeyValueGrid, LoadingState } fro
 import { CodeViewer } from '../ui/CodeViewer';
 import { ConfigurationHistoryView } from './ConfigurationHistoryView';
 import { WorkloadHardeningTab } from './WorkloadHardeningTab';
+import { WorkloadRBACTab } from './WorkloadRBACTab';
 
-export type WorkloadTab = 'overview' | 'communication' | 'configuration' | 'history' | 'flows' | 'policies' | 'context' | 'hardening';
+export type WorkloadTab =
+  | 'overview'
+  | 'communication'
+  | 'configuration'
+  | 'history'
+  | 'flows'
+  | 'policies'
+  | 'rbac'
+  | 'context'
+  | 'hardening';
 
 interface WorkloadInspectionPanelProps {
   workloadId: string;
@@ -56,6 +67,7 @@ const TABS: Array<{ id: WorkloadTab; label: string; icon: React.FC<{ className?:
   { id: 'history', label: 'History', icon: History },
   { id: 'flows', label: 'Flows', icon: Activity },
   { id: 'policies', label: 'Policies', icon: Shield },
+  { id: 'rbac', label: 'RBAC', icon: KeyRound },
   { id: 'context', label: 'Security Context', icon: FileJson },
   { id: 'hardening', label: 'Hardening', icon: Sparkles },
 ];
@@ -653,7 +665,10 @@ export const WorkloadInspectionPanel: React.FC<WorkloadInspectionPanelProps> = (
           </div>
         )}
 
-        {/* 8. AI SECURITY HARDENING TAB (Phase 6 — Advisory Only) */}
+        {/* 8. RBAC IDENTITY & PERMISSIONS TAB (Phase 7B) */}
+        {activeTab === 'rbac' && <WorkloadRBACTab workloadId={workloadId} timeRange={timeRange} />}
+
+        {/* 9. AI SECURITY HARDENING TAB (Phase 6 — Advisory Only) */}
         {activeTab === 'hardening' && wl && (
           <WorkloadHardeningTab
             clusterId={wl.cluster_id}

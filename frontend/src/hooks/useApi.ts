@@ -201,3 +201,123 @@ export function usePolicyYaml(policyId: string | null, enabled = true) {
     enabled: Boolean(policyId) && enabled,
   });
 }
+
+// ---- Phase 7B: RBAC & Audit Hooks ----
+
+export function useServiceAccounts(
+  params: {
+    clusterId?: string;
+    namespace?: string;
+    search?: string;
+    timeRange?: TimeRangeSelection;
+    limit?: number;
+    offset?: number;
+  },
+  autoRefresh = false,
+) {
+  return useQuery({
+    queryKey: ['service-accounts', params],
+    queryFn: ({ signal }) => apiClient.getServiceAccounts(params, signal),
+    enabled: Boolean(params.clusterId),
+    refetchInterval: autoRefresh ? 15_000 : false,
+    refetchIntervalInBackground: false,
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useServiceAccountSecurityContext(
+  saId: string | null,
+  timeRange: TimeRangeSelection,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: ['sa-security-context', saId, timeRange],
+    queryFn: ({ signal }) => apiClient.getServiceAccountSecurityContext(saId!, timeRange, signal),
+    enabled: Boolean(saId) && enabled,
+  });
+}
+
+export function useRBACRoles(
+  params: { clusterId?: string; namespace?: string; kind?: string; search?: string; includeSystem?: boolean },
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: ['rbac-roles', params],
+    queryFn: ({ signal }) => apiClient.getRBACRoles(params, signal),
+    enabled: Boolean(params.clusterId) && enabled,
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useRBACRoleYaml(roleId: string | null, enabled = true) {
+  return useQuery({
+    queryKey: ['rbac-role-yaml', roleId],
+    queryFn: ({ signal }) => apiClient.getRBACRoleYaml(roleId!, signal),
+    enabled: Boolean(roleId) && enabled,
+  });
+}
+
+export function useRBACBindings(
+  params: { clusterId?: string; namespace?: string; kind?: string; search?: string; includeSystem?: boolean },
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: ['rbac-bindings', params],
+    queryFn: ({ signal }) => apiClient.getRBACBindings(params, signal),
+    enabled: Boolean(params.clusterId) && enabled,
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useRBACFindings(
+  params: { clusterId?: string; namespace?: string; severity?: string; timeRange?: TimeRangeSelection },
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: ['rbac-findings', params],
+    queryFn: ({ signal }) => apiClient.getRBACFindings(params, signal),
+    enabled: Boolean(params.clusterId) && enabled,
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useAuditEvents(
+  params: {
+    clusterId?: string;
+    namespace?: string;
+    serviceAccount?: string;
+    resource?: string;
+    verb?: string;
+    decision?: string;
+    search?: string;
+    timeRange?: TimeRangeSelection;
+    limit?: number;
+    offset?: number;
+  },
+  autoRefresh = false,
+) {
+  return useQuery({
+    queryKey: ['audit-events', params],
+    queryFn: ({ signal }) => apiClient.getAuditEvents(params, signal),
+    enabled: Boolean(params.clusterId),
+    refetchInterval: autoRefresh ? 10_000 : false,
+    refetchIntervalInBackground: false,
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useAuditEventDetail(eventId: number | null) {
+  return useQuery({
+    queryKey: ['audit-event-detail', eventId],
+    queryFn: ({ signal }) => apiClient.getAuditEventDetail(eventId!, signal),
+    enabled: eventId !== null && eventId > 0,
+  });
+}
+
+export function useWorkloadRBAC(workloadId: string | null, timeRange: TimeRangeSelection, enabled = true) {
+  return useQuery({
+    queryKey: ['workload-rbac', workloadId, timeRange],
+    queryFn: ({ signal }) => apiClient.getWorkloadRBAC(workloadId!, timeRange, signal),
+    enabled: Boolean(workloadId) && enabled,
+  });
+}

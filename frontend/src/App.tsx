@@ -8,6 +8,8 @@ import { NetworkGraphPage } from './pages/NetworkGraph/NetworkGraphPage';
 import { WorkloadsPage } from './pages/Workloads/WorkloadsPage';
 import { NetworkFlowsPage } from './pages/NetworkFlows/NetworkFlowsPage';
 import { PoliciesPage } from './pages/Policies/PoliciesPage';
+import { RBACPage } from './pages/RBAC/RBACPage';
+import { AuditLogsPage } from './pages/AuditLogs/AuditLogsPage';
 import { RecommendationsPage } from './pages/Recommendations/RecommendationsPage';
 import { DriftPage } from './pages/Drift/DriftPage';
 import { SystemHealthPage } from './pages/SystemHealth/SystemHealthPage';
@@ -33,6 +35,8 @@ export const App: React.FC = () => (
             <Route path="/workloads" element={<WorkloadsPage />} />
             <Route path="/flows" element={<NetworkFlowsPage />} />
             <Route path="/policies" element={<PoliciesPage />} />
+            <Route path="/rbac" element={<RBACPage />} />
+            <Route path="/audit" element={<AuditLogsPage />} />
             <Route path="/recommendations" element={<RecommendationsPage />} />
             <Route path="/drift" element={<DriftPage />} />
             <Route path="/health" element={<SystemHealthPage />} />

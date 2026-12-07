@@ -420,4 +420,140 @@ export const apiClient = {
   getPolicyYaml(policyId: string, signal?: AbortSignal): Promise<string> {
     return fetchText(`/api/v1/policies/${encodeURIComponent(policyId)}?format=yaml`, signal);
   },
+
+  // ---- Phase 7B: Read-Only RBAC & Audit API ----
+
+  getServiceAccounts(
+    params: {
+      clusterId?: string;
+      namespace?: string;
+      search?: string;
+      timeRange?: TimeRangeSelection;
+      limit?: number;
+      offset?: number;
+    },
+    signal?: AbortSignal,
+  ): Promise<{
+    cluster_id: string;
+    service_accounts: import('../types/api').ServiceAccountSummary[];
+    pagination: import('../types/api').PaginationMeta;
+  }> {
+    const q = buildQuery({
+      cluster_id: params.clusterId,
+      namespace: params.namespace,
+      search: params.search,
+      ...timeRangeParams(params.timeRange),
+      limit: params.limit,
+      offset: params.offset,
+    });
+    return fetchJson(`/api/v1/serviceaccounts${q}`, { signal });
+  },
+
+  getServiceAccountSecurityContext(
+    saId: string,
+    timeRange?: TimeRangeSelection,
+    signal?: AbortSignal,
+  ): Promise<import('../types/api').RBACSecurityContext> {
+    return fetchJson(
+      `/api/v1/serviceaccounts/${encodeURIComponent(saId)}/security-context${buildQuery(timeRangeParams(timeRange))}`,
+      { signal },
+    );
+  },
+
+  getRBACRoles(
+    params: { clusterId?: string; namespace?: string; kind?: string; search?: string; includeSystem?: boolean },
+    signal?: AbortSignal,
+  ): Promise<{ cluster_id: string; roles: import('../types/api').RBACRoleResource[]; total: number }> {
+    const q = buildQuery({
+      cluster_id: params.clusterId,
+      namespace: params.namespace,
+      kind: params.kind,
+      search: params.search,
+      include_system: params.includeSystem,
+    });
+    return fetchJson(`/api/v1/rbac/roles${q}`, { signal });
+  },
+
+  getRBACRoleYaml(roleId: string, signal?: AbortSignal): Promise<string> {
+    return fetchText(`/api/v1/rbac/roles/${encodeURIComponent(roleId)}?format=yaml`, signal);
+  },
+
+  getRBACBindings(
+    params: { clusterId?: string; namespace?: string; kind?: string; search?: string; includeSystem?: boolean },
+    signal?: AbortSignal,
+  ): Promise<{ cluster_id: string; bindings: import('../types/api').RBACBindingResource[]; total: number }> {
+    const q = buildQuery({
+      cluster_id: params.clusterId,
+      namespace: params.namespace,
+      kind: params.kind,
+      search: params.search,
+      include_system: params.includeSystem,
+    });
+    return fetchJson(`/api/v1/rbac/bindings${q}`, { signal });
+  },
+
+  getRBACFindings(
+    params: { clusterId?: string; namespace?: string; severity?: string; timeRange?: TimeRangeSelection },
+    signal?: AbortSignal,
+  ): Promise<{ cluster_id: string; findings: import('../types/api').RBACFinding[]; total: number }> {
+    const q = buildQuery({
+      cluster_id: params.clusterId,
+      namespace: params.namespace,
+      severity: params.severity,
+      ...timeRangeParams(params.timeRange),
+    });
+    return fetchJson(`/api/v1/rbac/findings${q}`, { signal });
+  },
+
+  getAuditEvents(
+    params: {
+      clusterId?: string;
+      namespace?: string;
+      serviceAccount?: string;
+      resource?: string;
+      verb?: string;
+      decision?: string;
+      search?: string;
+      timeRange?: TimeRangeSelection;
+      limit?: number;
+      offset?: number;
+    },
+    signal?: AbortSignal,
+  ): Promise<{
+    cluster_id: string;
+    events: import('../types/api').AuditEventRow[];
+    pagination: import('../types/api').PaginationMeta;
+  }> {
+    const q = buildQuery({
+      cluster_id: params.clusterId,
+      namespace: params.namespace,
+      service_account: params.serviceAccount,
+      resource: params.resource,
+      verb: params.verb,
+      decision: params.decision,
+      search: params.search,
+      ...timeRangeParams(params.timeRange),
+      limit: params.limit,
+      offset: params.offset,
+    });
+    return fetchJson(`/api/v1/audit/events${q}`, { signal });
+  },
+
+  getAuditEventDetail(
+    eventId: number,
+    signal?: AbortSignal,
+  ): Promise<{ event: import('../types/api').AuditEventRow }> {
+    return fetchJson(`/api/v1/audit/events/${eventId}`, { signal });
+  },
+
+  getWorkloadRBAC(
+    workloadId: string,
+    timeRange?: TimeRangeSelection,
+    signal?: AbortSignal,
+  ): Promise<{ workload_id: string; security_context: import('../types/api').RBACSecurityContext }> {
+    return fetchJson(
+      `/api/v1/workloads/${encodeURIComponent(workloadId)}/rbac${buildQuery(timeRangeParams(timeRange))}`,
+      { signal },
+    );
+  },
 };

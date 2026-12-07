@@ -4,8 +4,11 @@ import type {
   AnalysisRunRecord,
   BaselineRecord,
   DriftEventRecord,
+  RBACBaselineRecord,
+  RBACDriftEventRecord,
   RecommendationRecord,
   ReviewStatus,
+  SecurityDomain,
   WorkflowType,
 } from '../types/ai';
 import type { TimeRangeSelection } from '../types/api';
@@ -94,10 +97,13 @@ export const aiClient = {
   createAnalysis(payload: {
     workflow: WorkflowType;
     cluster_id: string;
-    workload_id: string;
+    workload_id?: string | null;
+    service_account_id?: string | null;
     observation_window?: TimeRangeSelection;
     target_policy_id?: string | null;
+    target_role_id?: string | null;
     drift_event_id?: string | null;
+    rbac_drift_event_id?: string | null;
     confirm_cloud_submission: boolean;
   }): Promise<{ analysis: AnalysisRunRecord }> {
     return aiRequest('/api/v1/ai/analyses', {
@@ -105,22 +111,34 @@ export const aiClient = {
       body: JSON.stringify({
         workflow: payload.workflow,
         cluster_id: payload.cluster_id,
-        workload_id: payload.workload_id,
+        workload_id: payload.workload_id || undefined,
+        service_account_id: payload.service_account_id || undefined,
         observation_window: windowPayload(payload.observation_window),
         target_policy_id: payload.target_policy_id || undefined,
+        target_role_id: payload.target_role_id || undefined,
         drift_event_id: payload.drift_event_id || undefined,
+        rbac_drift_event_id: payload.rbac_drift_event_id || undefined,
         confirm_cloud_submission: payload.confirm_cloud_submission,
       }),
     });
   },
 
   listAnalyses(
-    params: { clusterId?: string; workloadId?: string; workflow?: string; limit?: number },
+    params: {
+      clusterId?: string;
+      securityDomain?: SecurityDomain;
+      workloadId?: string;
+      serviceAccountId?: string;
+      workflow?: string;
+      limit?: number;
+    },
     signal?: AbortSignal,
   ): Promise<{ analyses: AnalysisRunRecord[]; total: number }> {
     const q = buildQuery({
       cluster_id: params.clusterId,
+      security_domain: params.securityDomain,
       workload_id: params.workloadId,
+      service_account_id: params.serviceAccountId,
       workflow: params.workflow,
       limit: params.limit,
     });
@@ -132,12 +150,22 @@ export const aiClient = {
   },
 
   listRecommendations(
-    params: { clusterId?: string; workloadId?: string; workflow?: string; reviewStatus?: string; limit?: number },
+    params: {
+      clusterId?: string;
+      securityDomain?: SecurityDomain;
+      workloadId?: string;
+      serviceAccountId?: string;
+      workflow?: string;
+      reviewStatus?: string;
+      limit?: number;
+    },
     signal?: AbortSignal,
   ): Promise<{ recommendations: RecommendationRecord[]; total: number; enforcement_notice: string }> {
     const q = buildQuery({
       cluster_id: params.clusterId,
+      security_domain: params.securityDomain,
       workload_id: params.workloadId,
+      service_account_id: params.serviceAccountId,
       workflow: params.workflow,
       review_status: params.reviewStatus,
       limit: params.limit,
@@ -216,5 +244,67 @@ export const aiClient = {
       limit: params.limit,
     });
     return aiRequest(`/api/v1/ai/drift/events${q}`, { method: 'GET', signal });
+  },
+
+  // ---- Phase 7B: RBAC Baselines & RBAC Drift ----
+
+  createRBACBaseline(payload: {
+    cluster_id: string;
+    scope_type: 'service_account' | 'namespace';
+    namespace: string;
+    service_account_id?: string | null;
+    observation_window?: TimeRangeSelection;
+    notes?: string;
+  }): Promise<{ baseline: RBACBaselineRecord }> {
+    return aiRequest('/api/v1/ai/rbac/baselines', {
+      method: 'POST',
+      body: JSON.stringify({
+        cluster_id: payload.cluster_id,
+        scope_type: payload.scope_type,
+        namespace: payload.namespace,
+        service_account_id: payload.service_account_id || undefined,
+        observation_window: windowPayload(payload.observation_window),
+        notes: payload.notes || '',
+      }),
+    });
+  },
+
+  listRBACBaselines(
+    params: { clusterId?: string; namespace?: string; limit?: number },
+    signal?: AbortSignal,
+  ): Promise<{ baselines: RBACBaselineRecord[]; total: number }> {
+    const q = buildQuery({
+      cluster_id: params.clusterId,
+      namespace: params.namespace,
+      limit: params.limit,
+    });
+    return aiRequest(`/api/v1/ai/rbac/baselines${q}`, { method: 'GET', signal });
+  },
+
+  checkRBACDrift(payload: {
+    baseline_id: string;
+    observation_window?: TimeRangeSelection;
+  }): Promise<{ baseline_id: string; detected_count: number; events: RBACDriftEventRecord[]; notice: string }> {
+    return aiRequest('/api/v1/ai/rbac/drift/check', {
+      method: 'POST',
+      body: JSON.stringify({
+        baseline_id: payload.baseline_id,
+        observation_window: windowPayload(payload.observation_window),
+      }),
+    });
+  },
+
+  listRBACDriftEvents(
+    params: { clusterId?: string; namespace?: string; baselineId?: string; driftCategory?: string; limit?: number },
+    signal?: AbortSignal,
+  ): Promise<{ events: RBACDriftEventRecord[]; total: number }> {
+    const q = buildQuery({
+      cluster_id: params.clusterId,
+      namespace: params.namespace,
+      baseline_id: params.baselineId,
+      drift_category: params.driftCategory,
+      limit: params.limit,
+    });
+    return aiRequest(`/api/v1/ai/rbac/drift/events${q}`, { method: 'GET', signal });
   },
 };

@@ -504,4 +504,273 @@ export interface SystemStatusResponse {
     oldest_resource_history_at?: string;
   };
   health_counters_24h: CollectionHealthSummary;
+  audit?: {
+    status: 'active' | 'stale' | 'disconnected' | 'unknown' | string;
+    last_observed_audit_at?: string;
+    seconds_since_last_audit?: number;
+    audit_events_last_hour: number;
+    unnormalized_audit_events: number;
+    unaggregated_audit_events: number;
+    audit_dropped_24h: number;
+    oldest_raw_audit_at?: string;
+    oldest_normalized_audit_at?: string;
+    oldest_aggregated_audit_at?: string;
+  };
+}
+
+// ---- Phase 7B: RBAC & Audit Types ----
+
+export interface RBACPolicyRule {
+  apiGroups?: string[];
+  resources?: string[];
+  resourceNames?: string[];
+  verbs?: string[];
+  nonResourceURLs?: string[];
+}
+
+export interface RBACSubject {
+  kind: string;
+  apiGroup?: string;
+  name: string;
+  namespace?: string;
+}
+
+export interface RBACRoleRef {
+  apiGroup: string;
+  kind: string;
+  name: string;
+}
+
+export interface RBACRoleResource {
+  id: string;
+  cluster_id: string;
+  uid: string;
+  kind: 'Role' | 'ClusterRole' | string;
+  namespace?: string;
+  name: string;
+  resource_version?: string;
+  labels?: Record<string, string>;
+  rules: RBACPolicyRule[];
+  is_aggregated: boolean;
+  aggregated_from_roles?: string[];
+  is_system_managed: boolean;
+  last_updated_at: string;
+  configuration?: unknown;
+  binding_count?: number;
+  bound_subjects_count?: number;
+}
+
+export interface RBACBindingResource {
+  id: string;
+  cluster_id: string;
+  uid: string;
+  kind: 'RoleBinding' | 'ClusterRoleBinding' | string;
+  namespace?: string;
+  name: string;
+  resource_version?: string;
+  role_ref: RBACRoleRef;
+  subjects: RBACSubject[];
+  last_updated_at: string;
+  configuration?: unknown;
+}
+
+export interface AssociatedWorkloadRef {
+  workload_id: string;
+  namespace: string;
+  kind: string;
+  name: string;
+  is_default_sa: boolean;
+  first_seen_at: string;
+  last_seen_at: string;
+  status: string;
+}
+
+export interface ServiceAccountSummary {
+  id: string;
+  cluster_id: string;
+  uid?: string;
+  namespace: string;
+  name: string;
+  principal_name: string;
+  status: string;
+  associated_workloads: AssociatedWorkloadRef[];
+  shared_workload_ambiguity: boolean;
+  binding_count: number;
+  granted_rule_count: number;
+  observed_authorized_ops: number;
+  observed_denied_ops: number;
+  finding_count: number;
+  high_risk_finding_count: number;
+  last_updated_at?: string;
+}
+
+export interface PermissionSource {
+  binding_id: string;
+  binding_kind: string;
+  binding_namespace?: string;
+  binding_name: string;
+  role_id: string;
+  role_kind: string;
+  role_namespace?: string;
+  role_name: string;
+  scope_namespace: string;
+  matched_via: string;
+  shared_subjects?: RBACSubject[];
+  is_shared_role: boolean;
+  is_system_role: boolean;
+  aggregated_from?: string[];
+}
+
+export interface GrantedPermission {
+  api_group: string;
+  resource: string;
+  subresource?: string;
+  verb: string;
+  resource_names?: string[];
+  non_resource_url?: string;
+  namespace_scope: string;
+  has_wildcard: boolean;
+  sources: PermissionSource[];
+  source_count: number;
+}
+
+export interface PermissionInventory {
+  service_account_id: string;
+  principal_name: string;
+  namespace: string;
+  service_account_name: string;
+  bindings: RBACBindingResource[];
+  roles: RBACRoleResource[];
+  granted_permissions: GrantedPermission[];
+  shared_role_warnings?: string[];
+  unresolved_references?: string[];
+  semantics_notice: string;
+}
+
+export interface RBACFinding {
+  id: string;
+  category: string;
+  severity: 'high' | 'medium' | 'low' | 'info' | string;
+  title: string;
+  description: string;
+  service_account_id?: string;
+  namespace?: string;
+  role_ref?: string;
+  binding_ref?: string;
+  evidence_ids?: string[];
+  requires_context: boolean;
+}
+
+export interface AALEntry {
+  api_group: string;
+  resource: string;
+  subresource?: string;
+  resource_name?: string;
+  verb: string;
+  target_namespace?: string;
+  is_non_resource?: boolean;
+  non_resource_url?: string;
+  authorized_count: number;
+  denied_count: number;
+  auth_failed_count?: number;
+  api_error_count?: number;
+  unknown_count?: number;
+  first_seen_at: string;
+  last_seen_at: string;
+}
+
+export interface AALReductionStats {
+  raw_audit_records: number;
+  distinct_api_requests: number;
+  aggregated_tuples: number;
+  raw_json_bytes: number;
+  aggregated_json_bytes: number;
+  byte_reduction_pct: number;
+  estimated_raw_tokens: number;
+  estimated_aggregated_tokens: number;
+  token_estimate_note: string;
+}
+
+export interface AggregatedAuditLog {
+  schema_version: string;
+  cluster_id: string;
+  service_account_id: string;
+  principal_name: string;
+  namespace: string;
+  service_account_name: string;
+  window_start: string;
+  window_end: string;
+  attribution_ambiguous: boolean;
+  associated_workload_count: number;
+  authorized_operations: AALEntry[];
+  denied_operations: AALEntry[];
+  other_operations?: AALEntry[];
+  reduction_stats: AALReductionStats;
+  caveat: string;
+}
+
+export interface PermissionComparison {
+  granted_and_observed: GrantedPermission[];
+  granted_not_observed: GrantedPermission[];
+  observed_denied: AALEntry[];
+  note: string;
+}
+
+export interface RBACSecurityContext {
+  schema_version: string;
+  generated_at: string;
+  cluster_id: string;
+  identity: ServiceAccountSummary;
+  service_account_configuration?: unknown;
+  workload_configurations?: unknown[];
+  permission_inventory: PermissionInventory;
+  aggregated_audit_logs: AggregatedAuditLog;
+  permission_comparison: PermissionComparison;
+  security_findings: RBACFinding[];
+  configuration_history: Array<{
+    id: number;
+    uid: string;
+    event_type: string;
+    kind: string;
+    namespace?: string;
+    name: string;
+    resource_version: string;
+    collected_at: string;
+  }>;
+  collection_quality: {
+    status: string;
+    last_observed_audit_at?: string;
+    unnormalized_audit_events: number;
+    unaggregated_audit_events: number;
+    audit_dropped_24h: number;
+    window_start: string;
+    window_end: string;
+  };
+}
+
+export interface AuditEventRow {
+  id: number;
+  audit_event_id: number;
+  cluster_id: string;
+  audit_id: string;
+  stage: string;
+  principal_type: string;
+  principal_name: string;
+  impersonated_user?: string;
+  service_account_namespace?: string;
+  service_account_name?: string;
+  is_non_resource: boolean;
+  non_resource_url?: string;
+  api_group: string;
+  resource: string;
+  subresource?: string;
+  resource_name?: string;
+  verb: string;
+  target_namespace?: string;
+  authorization_decision: string;
+  authorization_reason?: string;
+  response_code: number;
+  observed_at: string;
+  original_event?: unknown;
+  raw_event_retained?: boolean;
 }
