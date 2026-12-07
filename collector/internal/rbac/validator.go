@@ -330,7 +330,15 @@ func ValidateRBACBundle(ctx context.Context, in RBACValidationInput) *RBACValida
 	// ---- STAGE 4: Kubernetes Server-Side Dry-Run Validation (when authorized client provided) ----
 	if in.ServerDryRunClient != nil && len(rep.BlockingErrors) == 0 {
 		dryOK := true
+		proposedRoleSet := make(map[string]bool, len(parsedRoles))
+		existingRoleSet := make(map[string]bool, len(in.Snapshot.Roles))
+		for _, r := range in.Snapshot.Roles {
+			if r.Kind == "Role" {
+				existingRoleSet[r.Namespace+"/"+r.Name] = true
+			}
+		}
 		for _, role := range parsedRoles {
+			proposedRoleSet[role.Namespace+"/"+role.Name] = true
 			err := serverDryRunRole(ctx, in.ServerDryRunClient, role)
 			if err != nil {
 				dryOK = false
@@ -344,6 +352,14 @@ func ValidateRBACBundle(ctx context.Context, in RBACValidationInput) *RBACValida
 		for _, rb := range parsedBindings {
 			err := serverDryRunRoleBinding(ctx, in.ServerDryRunClient, rb)
 			if err != nil {
+				// Kubernetes RBAC anti-escalation lookup returns NotFound during dry-run when a RoleBinding
+				// references a brand-new Role created in the same multi-document bundle (not yet persisted).
+				refKey := rb.Namespace + "/" + rb.RoleRef.Name
+				if rb.RoleRef.Kind == "Role" && proposedRoleSet[refKey] && !existingRoleSet[refKey] && apierrors.IsNotFound(err) {
+					add("server_side", "rolebinding_dry_run", true, "info",
+						fmt.Sprintf("RoleBinding %s/%s targets new Role %q created in the same bundle (Role dry-run passed; server-side binding lookup deferred until Role creation).", rb.Namespace, rb.Name, rb.RoleRef.Name))
+					continue
+				}
 				dryOK = false
 				add("server_side", "rolebinding_dry_run", false, "error",
 					fmt.Sprintf("Server-side dry-run rejected RoleBinding %s/%s: %v", rb.Namespace, rb.Name, err))
