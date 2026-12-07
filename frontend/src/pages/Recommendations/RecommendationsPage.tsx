@@ -42,6 +42,36 @@ const REVIEW_OPTIONS: Array<{ value: ReviewStatus; label: string }> = [
   { value: 'requires_additional_investigation', label: 'Requires additional investigation' },
 ];
 
+function shortenEndpointKey(ep: string): string {
+  const cleaned = ep.replace(/^(k8s|infra):/, '');
+  const parts = cleaned.split('/');
+  if (parts.length === 3) {
+    // namespace/Kind/name -> namespace/name
+    return `${parts[0]}/${parts[2]}`;
+  }
+  return cleaned;
+}
+
+function formatEvidenceRefId(refId: string): string {
+  if (!refId.startsWith('edge_')) return refId;
+  try {
+    const b64 = refId.slice(5).replace(/-/g, '+').replace(/_/g, '/');
+    const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+    const decoded = atob(padded);
+    const parts = decoded.split('|');
+    if (parts.length >= 5) {
+      const src = shortenEndpointKey(parts[1]!);
+      const dst = shortenEndpointKey(parts[2]!);
+      const proto = parts[3]!;
+      const port = parts[4]!;
+      return port && port !== '-1' ? `edge: ${src} → ${dst} (${proto}/${port})` : `edge: ${src} → ${dst} (${proto})`;
+    }
+  } catch {
+    // fall back to raw ID
+  }
+  return refId;
+}
+
 function reviewTone(status: ReviewStatus): 'emerald' | 'amber' | 'rose' | 'sky' | 'neutral' {
   switch (status) {
     case 'accepted_for_future_enforcement':
@@ -773,10 +803,15 @@ export const RecommendationsPage: React.FC = () => {
                 <div className="text-xs font-semibold text-fg">
                   Traceable Evidence References ({selected.evidence_references.length})
                 </div>
-                <div className="divide-y divide-border rounded border border-border text-[11px]">
+                <div className="max-h-72 overflow-y-auto divide-y divide-border rounded border border-border text-[11px]">
                   {selected.evidence_references.map((ref, idx) => (
-                    <div key={idx} className="flex flex-col gap-0.5 px-2.5 py-2">
-                      <span className="font-mono text-accent break-all">{ref.ref_id}</span>
+                    <div key={idx} className="min-w-0 flex flex-col gap-0.5 px-2.5 py-2">
+                      <span
+                        title={ref.ref_id}
+                        className="font-mono text-accent break-words"
+                      >
+                        {formatEvidenceRefId(ref.ref_id)}
+                      </span>
                       <span className="leading-relaxed text-fg-muted break-words">{ref.summary}</span>
                     </div>
                   ))}
