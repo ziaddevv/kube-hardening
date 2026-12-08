@@ -1,0 +1,40 @@
+schema_version: v1
+experiment_id: phase8c_pilot_v1
+description: "Bounded Phase 8C Pilot comparing M1 (deterministic), M2 (KubeGuard-inspired fixed prompt chain), and M3 (Argus tool-calling agent) on frozen Network and RBAC snapshots."
+execution_mode: offline_replay
+resume: true
+randomize_order: false
+
+budget:
+  max_cloud_usd: 3.50
+  max_paid_requests: 14
+  max_analysis_seconds: 180
+  max_output_tokens: 16000
+  max_tool_calls: 10
+  max_concurrency: 1
+  max_total_benchmark_seconds: 1200
+
+models:
+  - provider: openai
+    model: gpt-6.2-sol
+    prompt_version: v1.0.0-phase8-pilot
+
+repetitions: 1
+
+scenarios:
+  # Network Pilot (3 high-signal scenarios: Creation, Incomplete Obs, Unauthorized Traffic)
+  - N1_boutique_frontend
+  - N3_incomplete_obs
+  - N4_unauthorized_traffic
+  # RBAC Pilot (3 high-signal scenarios: Creation+Denied, Refinement+Shared, Rare Unobserved)
+  - R1_inventory_reader
+  - R2_pod_observer
+  - R4_rare_worker
+
+approaches:
+  - M1_deterministic
+  - M2_kubeguard_chain
+  - M3_argus_agent
+
+# Also run M1 across all non-pilot catalog scenarios at $0.00 cost for baseline coverage
+m1_all_catalog_scenarios: true

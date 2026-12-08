@@ -1,0 +1,105 @@
+schema_version: v1
+registry_version: phase8-models-v1.0
+pricing_verified_date: "2026-12-08"
+
+models:
+  - model_id: gpt-6.2-sol
+    provider: openai
+    deployment: cloud
+    endpoint: https://agentrouter.org/v1
+    version_snapshot: "gpt-6.2-sol (verified via GET /v1/models on 2026-12-08)"
+    parameter_count: unknown_proprietary
+    quantization: cloud_hosted
+    context_window: 128000
+    structured_output_support: native_json_schema
+    native_tool_calling: true
+    reasoning_config:
+      effort: high
+    temperature: null
+    max_output_tokens: 16000
+    runtime_implementation: OpenAIResponsesProvider (/v1/responses, store=false)
+    hardware_requirements: "None (cloud API)"
+    pricing_usd_per_1m:
+      input: 2.50
+      output: 10.00
+    availability_status: verified_available
+
+  - model_id: qwen2.5:3b-instruct-q4_K_M
+    provider: ollama
+    deployment: local
+    endpoint: http://127.0.0.1:11434/v1
+    version_snapshot: qwen2.5-3b-instruct-q4_K_M
+    parameter_count: "3.09B"
+    quantization: Q4_K_M
+    context_window: 32768
+    structured_output_support: json_object_adapter
+    native_tool_calling: true
+    reasoning_config: null
+    temperature: 0.0
+    max_output_tokens: 4096
+    runtime_implementation: LocalOpenAICompatibleProvider (/v1/chat/completions)
+    hardware_requirements: "~2.2 GiB weights + ~1.0 GiB KV cache (8k ctx) = ~3.2 GiB VRAM; fits RTX 3050 4 GiB VRAM only if RAM pressure is eased"
+    pricing_usd_per_1m:
+      input: 0.0
+      output: 0.0
+    availability_status: recommended_for_4gb_vram_not_installed
+
+  - model_id: gemma3:4b-it-q4_K_M
+    provider: ollama
+    deployment: local
+    endpoint: http://127.0.0.1:11434/v1
+    version_snapshot: gemma3-4b-it-q4_K_M
+    parameter_count: "4.3B"
+    quantization: Q4_K_M
+    context_window: 32768
+    structured_output_support: json_object_adapter
+    native_tool_calling: false
+    reasoning_config: null
+    temperature: 0.0
+    max_output_tokens: 4096
+    runtime_implementation: LocalOpenAICompatibleProvider (compatibility adapter: M2 fixed prompt chain only; native tool calling limited)
+    hardware_requirements: "~2.9 GiB weights + ~1.0 GiB KV cache = ~3.9 GiB VRAM; borderline on 3.7 GiB free VRAM"
+    pricing_usd_per_1m:
+      input: 0.0
+      output: 0.0
+    availability_status: recommended_external_or_light_host_not_installed
+
+  - model_id: qwen2.5:7b-instruct-q4_K_M
+    provider: ollama
+    deployment: local
+    endpoint: http://127.0.0.1:11434/v1
+    version_snapshot: qwen2.5-7b-instruct-q4_K_M
+    parameter_count: "7.6B"
+    quantization: Q4_K_M
+    context_window: 32768
+    structured_output_support: json_object_adapter
+    native_tool_calling: true
+    reasoning_config: null
+    temperature: 0.0
+    max_output_tokens: 4096
+    runtime_implementation: LocalOpenAICompatibleProvider (/v1/chat/completions)
+    hardware_requirements: "~4.7 GiB weights + ~1.5 GiB KV cache = ~6.2 GiB VRAM (exceeds current host's 3.7 GiB free VRAM; requires >=8 GiB VRAM GPU or separate inference host)"
+    pricing_usd_per_1m:
+      input: 0.0
+      output: 0.0
+    availability_status: requires_external_gpu_host
+
+  - model_id: llama3.1:8b-instruct-q4_K_M
+    provider: ollama
+    deployment: local
+    endpoint: http://127.0.0.1:11434/v1
+    version_snapshot: llama3.1-8b-instruct-q4_K_M
+    parameter_count: "8.03B"
+    quantization: Q4_K_M
+    context_window: 32768
+    structured_output_support: json_object_adapter
+    native_tool_calling: true
+    reasoning_config: null
+    temperature: 0.0
+    max_output_tokens: 4096
+    runtime_implementation: LocalOpenAICompatibleProvider (/v1/chat/completions)
+    hardware_requirements: "~4.9 GiB weights + ~1.6 GiB KV cache = ~6.5 GiB VRAM (exceeds current host's 3.7 GiB free VRAM; requires >=8 GiB VRAM GPU or separate inference host)"
+    pricing_usd_per_1m:
+      input: 0.0
+      output: 0.0
+    availability_status: requires_external_gpu_host

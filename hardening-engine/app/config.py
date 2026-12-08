@@ -18,10 +18,12 @@ class Settings(BaseSettings):
     )
 
     # LLM provider configuration
-    llm_provider: Literal["openai", "mock"] = Field(default="openai", alias="LLM_PROVIDER")
+    llm_provider: Literal["openai", "ollama", "local", "mock"] = Field(default="openai", alias="LLM_PROVIDER")
     llm_model: str = Field(default="gpt-6.2-sol", alias="LLM_MODEL")
     openai_api_key: SecretStr | None = Field(default=None, alias="OPENAI_API_KEY")
     openai_base_url: str = Field(default="https://agentrouter.org/v1", alias="OPENAI_BASE_URL")
+    local_llm_base_url: str = Field(default="http://127.0.0.1:11434/v1", alias="LLM_BASE_URL")
+    llm_temperature: float | None = Field(default=None, alias="LLM_TEMPERATURE")
     llm_reasoning_effort: Literal["low", "medium", "high"] = Field(
         default="high", alias="LLM_REASONING_EFFORT"
     )

@@ -1,0 +1,23 @@
+{
+  "checked_at": "2026-12-08T05:28:24.664154+00:00",
+  "cpu_model": "11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz",
+  "cpu_logical_cores": 16,
+  "ram_total_mib": 15717,
+  "ram_available_mib": 2295,
+  "swap_total_mib": 19073,
+  "swap_free_mib": 4423,
+  "disk_total_gib": 449.0,
+  "disk_free_gib": 119.1,
+  "gpu": {
+    "name": "NVIDIA GeForce RTX 3050 Laptop GPU",
+    "vram_total_mib": 4096,
+    "vram_free_mib": 3716,
+    "driver_version": "580.178.04"
+  },
+  "ollama_installed": false,
+  "ollama_models_present": [],
+  "local_inference_recommendations": [
+    "Host GPU has 3716 MiB free VRAM and only 2295 MiB available RAM while kind-security-lab is running. 7B-9B Q4 models (~4.7-6.5 GiB VRAM + KV cache) exceed available memory and risk OOM/swap thrashing.",
+    "Recommended local options: (a) run 3B-4B Q4_K_M (qwen2.5:3b-instruct-q4_K_M, ~3.2 GiB VRAM) only after verifying RAM headroom, or (b) point LLM_BASE_URL to an external >=8 GiB VRAM GPU server running Ollama/vLLM for 7B-8B Q4_K_M models."
+  ]
+}

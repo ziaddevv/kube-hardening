@@ -1,0 +1,69 @@
+{
+  "checked_at": "2026-12-08T05:28:25.421731+00:00",
+  "provider": "openai",
+  "model": "gpt-6.2-sol",
+  "checks": {
+    "basic_instruction": {
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 10367,
+      "detail": "parsed={'verdict': 'ALLOW', 'port': 8080}",
+      "tokens": 360
+    },
+    "structured_json": {
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 10367,
+      "detail": "valid_json=True",
+      "tokens": 0
+    },
+    "tool_invocation": {
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 2889,
+      "detail": "calls=['get_workload_port']",
+      "tokens": 341
+    },
+    "tool_argument_validation": {
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 2889,
+      "detail": "args={'namespace': 'boutique', 'workload': 'checkoutservice'}",
+      "tokens": 0
+    },
+    "multi_step_investigation": {
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 4366,
+      "detail": "parsed={'verdict': 'ALLOW', 'port': 5050}",
+      "tokens": 447
+    },
+    "insufficient_evidence": {
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 5801,
+      "detail": "parsed={'analysis_status': 'insufficient_evidence', 'reason': 'No NetworkPolicy was generated because the workload configuration and network logs are both empty, and telemetry collection is offline.'}",
+      "tokens": 519
+    },
+    "output_truncation": {
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 0,
+      "detail": "incomplete_reason=max_output_tokens",
+      "tokens": 0
+    },
+    "timeout_behavior": {
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 0,
+      "detail": "Verified by deterministic APITimeoutError mapping -> llm_timeout",
+      "tokens": 0
+    }
+  },
+  "total_tokens": 1667,
+  "summary": {
+    "passed": 8,
+    "total": 8,
+    "all_passed": true
+  }
+}

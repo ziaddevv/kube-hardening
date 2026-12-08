@@ -1,0 +1,62 @@
+schema_version: v1
+experiment_id: phase8d_full_benchmark_proposed
+status: pending_operator_authorization
+description: "Proposed Phase 8D complete multi-model comparative benchmark matrix (DO NOT EXECUTE until operator approves budget and local inference host)."
+execution_mode: offline_replay_plus_controlled_live
+resume: true
+randomize_order: true
+
+budget:
+  max_cloud_usd: 45.00
+  max_paid_requests: 220
+  max_analysis_seconds: 180
+  max_output_tokens: 16000
+  max_tool_calls: 10
+  max_concurrency: 1
+  max_total_benchmark_seconds: 7200
+
+models:
+  - provider: openai
+    model: gpt-6.2-sol
+    estimated_cost_per_m2_run_usd: 0.14
+    estimated_cost_per_m3_run_usd: 0.21
+  - provider: ollama
+    model: qwen2.5:7b-instruct-q4_K_M
+    note: "Requires >=8 GiB VRAM external GPU host (e.g., RTX 3060/4060/A10G) or host RAM expansion."
+    estimated_cost_per_m2_run_usd: 0.0
+    estimated_cost_per_m3_run_usd: 0.0
+  - provider: ollama
+    model: llama3.1:8b-instruct-q4_K_M
+    note: "Requires >=8 GiB VRAM external GPU host."
+    estimated_cost_per_m2_run_usd: 0.0
+    estimated_cost_per_m3_run_usd: 0.0
+
+repetitions: 3
+
+scenarios:
+  - N1_boutique_frontend
+  - N2_checkout_refinement
+  - N3_incomplete_obs
+  - N4_unauthorized_traffic
+  - N5_additive_policies
+  - N8_external_egress
+  - R1_inventory_reader
+  - R2_pod_observer
+  - R3_wildcard_role
+  - R4_rare_worker
+  - R6_config_writer
+  - R7_shared_observer
+
+approaches:
+  - M1_deterministic
+  - M2_kubeguard_chain
+  - M2_matched_evidence
+  - M3_argus_agent
+
+ablations:
+  target_scenarios: [N3_incomplete_obs, N4_unauthorized_traffic, R4_rare_worker]
+  variants: [A1_logs_only, A2_logs_and_config, A5_no_history_tools, A6_no_raw_event_tools]
+
+observation_windows:
+  target_scenarios: [N1_boutique_frontend]
+  windows: ["5m", "15m", "1h", "24h"]
