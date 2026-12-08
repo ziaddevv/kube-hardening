@@ -185,7 +185,14 @@ class StructuredRBACLLMOutput(BaseModel):
     ]
     summary: str = Field(min_length=10, max_length=2000)
     drift_disposition: DriftActionDisposition | None = None
-    no_additional_permissions_needed: bool = False
+    no_additional_permissions_needed: bool = Field(
+        default=False,
+        description=(
+            "Set true ONLY when the ServiceAccount needs zero Kubernetes API permissions "
+            "(and proposed_rules is empty with analysis_status='no_changes_recommended'). "
+            "Set false whenever proposed_rules contains least-privilege rules to create or refine."
+        ),
+    )
     proposed_role_name: str | None = None
     proposed_role_binding_name: str | None = None
     target_namespace: str | None = None

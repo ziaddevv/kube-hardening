@@ -94,7 +94,7 @@ def build_rbac_manifests(
     manifests from validated StructuredRBACLLMOutput. Never creates ClusterRole or ClusterRoleBinding."""
     if output.analysis_status != "recommendation_generated":
         return None, None
-    if output.no_additional_permissions_needed or not output.proposed_rules:
+    if not output.proposed_rules:
         return None, None
 
     target_ns = output.target_namespace or namespace
