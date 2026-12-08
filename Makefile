@@ -9,7 +9,8 @@ export
         api-build api-run api-test api-docker api-deploy api-undeploy \
         frontend-install frontend-dev frontend-build frontend-test frontend-docker frontend-deploy frontend-undeploy \
         ai-install ai-test ai-test-postgres ai-run ai-dsn ai-docker ai-deploy ai-undeploy port-forward-ai \
-        gov-test gov-deploy gov-undeploy port-forward-gov gov-operator-token gov-scenarios eval-unified
+        gov-test gov-deploy gov-undeploy port-forward-gov gov-operator-token gov-scenarios eval-unified \
+        eval-check eval-list-scenarios eval-hardware-check eval-model-check eval-snapshot eval-plan eval-pilot eval-network eval-rbac eval-compare eval-resume eval-analyze eval-report
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-26s\033[0m %s\n", $$1, $$2}'
@@ -200,6 +201,50 @@ gov-scenarios: ## Run live Phase 7C RBAC governance integration scenarios A-J ag
 
 eval-unified: ## Run unified Network + RBAC evaluation summary exporter (JSON + CSV)
 	python3 evaluation/runner.py
+
+eval-check: ## Run Phase 8 evaluation unit tests and security/robustness suite S1-S5
+	cd hardening-engine && PYTHONPATH=$(CURDIR) uv run pytest $(CURDIR)/evaluation/tests/test_phase8_eval.py -v
+	cd hardening-engine && PYTHONPATH=$(CURDIR) uv run python $(CURDIR)/evaluation/runners/security_robustness.py
+
+eval-list-scenarios: ## List all Phase 8 Network and RBAC benchmark scenarios
+	@cd hardening-engine && PYTHONPATH=$(CURDIR) uv run python $(CURDIR)/evaluation/runners/benchmark_runner.py --mode list-scenarios
+
+eval-hardware-check: ## Inspect host CPU/RAM/GPU VRAM/disk and recommend local LLM sizing
+	python3 evaluation/providers/hardware.py
+
+eval-model-check: ## Run 8-check model capability verification suite (uses LLM_PROVIDER, LLM_MODEL, OPENAI_API_KEY/LLM_BASE_URL)
+	cd hardening-engine && PYTHONPATH=$(CURDIR) uv run python $(CURDIR)/evaluation/providers/capability_check.py
+
+eval-snapshot: ## Capture frozen SHA-256 evidence snapshots from Argus REST API (requires port-forward-api on :8081 or ARGUS_API_BASE_URL)
+	ARGUS_API_BASE_URL=$${ARGUS_API_BASE_URL:-http://127.0.0.1:8081} python3 evaluation/snapshots/capture_snapshots.py
+
+eval-plan: ## Print pilot and proposed full Phase 8D benchmark plans with cost estimates (no LLM calls)
+	@echo "=== Pilot Plan (Phase 8C) ==="
+	@cd hardening-engine && PYTHONPATH=$(CURDIR) uv run python $(CURDIR)/evaluation/runners/benchmark_runner.py --plan $(CURDIR)/evaluation/configs/pilot_plan.yaml --mode plan
+	@echo "=== Proposed Full Benchmark Plan (Phase 8D — requires approval) ==="
+	@cd hardening-engine && PYTHONPATH=$(CURDIR) uv run python $(CURDIR)/evaluation/runners/benchmark_runner.py --plan $(CURDIR)/evaluation/configs/full_benchmark_plan.yaml --mode plan
+
+eval-pilot: ## Run bounded Phase 8C pilot experiment (uses pilot_plan.yaml budget guardrails)
+	cd hardening-engine && PYTHONPATH=$(CURDIR) uv run python $(CURDIR)/evaluation/runners/benchmark_runner.py --plan $(CURDIR)/evaluation/configs/pilot_plan.yaml --mode run
+
+eval-network: ## Run NetworkPolicy scenarios only (pass M1_ONLY=--m1-only for zero-cost deterministic run)
+	cd hardening-engine && PYTHONPATH=$(CURDIR) uv run python $(CURDIR)/evaluation/runners/benchmark_runner.py --plan $(CURDIR)/evaluation/configs/pilot_plan.yaml --mode run --domain network $(M1_ONLY)
+
+eval-rbac: ## Run RBAC scenarios only (pass M1_ONLY=--m1-only for zero-cost deterministic run)
+	cd hardening-engine && PYTHONPATH=$(CURDIR) uv run python $(CURDIR)/evaluation/runners/benchmark_runner.py --plan $(CURDIR)/evaluation/configs/pilot_plan.yaml --mode run --domain rbac $(M1_ONLY)
+
+eval-compare: ## Resume pilot comparison across M1, M2, and M3 and export consolidated JSON/CSV
+	cd hardening-engine && PYTHONPATH=$(CURDIR) uv run python $(CURDIR)/evaluation/runners/benchmark_runner.py --plan $(CURDIR)/evaluation/configs/pilot_plan.yaml --mode resume
+
+eval-resume: ## Resume an interrupted benchmark run without repeating completed entries
+	cd hardening-engine && PYTHONPATH=$(CURDIR) uv run python $(CURDIR)/evaluation/runners/benchmark_runner.py --plan $${EVAL_PLAN:-$(CURDIR)/evaluation/configs/pilot_plan.yaml} --mode resume
+
+eval-analyze: ## Run statistical aggregation on consolidated results
+	python3 evaluation/analysis/stats.py
+
+eval-report: ## Run statistical aggregation and generate PNG + SVG research figures from measured results
+	python3 evaluation/analysis/stats.py
+	python3 evaluation/analysis/figures.py
 
 port-forward-frontend: ## Forward custom security dashboard to http://localhost:3000
 	kubectl --context $(KUBE_CONTEXT) -n $(KUBE_HARDENING_NAMESPACE) port-forward svc/frontend 3000:3000

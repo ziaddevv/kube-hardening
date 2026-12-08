@@ -44,12 +44,16 @@ def _estimate_cost(in_tok: int, out_tok: int, in_rate: float = 2.50, out_rate: f
 
 
 def _collect_network_evidence_ids(snapshot: dict[str, Any], sec: dict[str, Any]) -> set[str]:
-    ids: set[str] = {snapshot["target_workload_id"], f"health:{snapshot.get('cluster_id', 'security-lab')}"}
+    wl_id = snapshot["target_workload_id"]
+    ids: set[str] = {wl_id, f"health:{snapshot.get('cluster_id', 'security-lab')}"}
     wl = sec.get("workload") or {}
+    cfg = sec.get("configuration") or (snapshot.get("workload_configs") or {}).get(wl_id) or {}
     if wl.get("id"):
         ids.add(str(wl["id"]))
-    if wl.get("resource_version"):
-        ids.add(f"rv:{wl['resource_version']}")
+    for rv_src in (wl.get("resource_version"), cfg.get("resource_version"), ((cfg.get("resource") or {}).get("metadata") or {}).get("resourceVersion")):
+        if rv_src:
+            ids.add(f"rv:{rv_src}")
+            ids.add(str(rv_src))
     for s in sec.get("candidate_services") or []:
         if s.get("uid"):
             ids.add(f"svc:{s['uid']}")
@@ -65,6 +69,10 @@ def _collect_network_evidence_ids(snapshot: dict[str, Any], sec: dict[str, Any])
                 ids.add(str(e["endpoint_key"]))
             if e.get("edge_id"):
                 ids.add(str(e["edge_id"]))
+    for wdoc in (snapshot.get("workloads_by_namespace") or {}).values():
+        for w in (wdoc or {}).get("workloads") or []:
+            if w.get("id"):
+                ids.add(str(w["id"]))
     return ids
 
 
@@ -90,13 +98,22 @@ async def run_m2_network(
     anl_wrap = by_win.get(window) or by_win.get("15m") or sec.get("aggregated_network_logs") or {}
     anl = anl_wrap.get("anl") if isinstance(anl_wrap.get("anl"), dict) else anl_wrap
 
-    # Predefined evidence bundle ONLY (target config + ANL + candidate policies; NO dynamic peer lookups)
+    # Predefined evidence bundle ONLY (target config + ANL + candidate policies + concise namespace workload labels;
+    # NO dynamic tools to inspect peer Deployment configs, peer Service targetPorts, raw flows, or history)
+    ns_labels: dict[str, list[dict[str, Any]]] = {}
+    for wns, wdoc in (snapshot.get("workloads_by_namespace") or {}).items():
+        ns_labels[wns] = [
+            {"id": w.get("id"), "name": w.get("name"), "kind": w.get("kind"), "labels": w.get("labels") or {}}
+            for w in (wdoc or {}).get("workloads") or []
+        ]
     predetermined_bundle: dict[str, Any] = {
         "cluster_id": snapshot.get("cluster_id", "security-lab"),
         "target_workload": wl,
-        "workload_configuration": (snapshot.get("workload_configs") or {}).get(wl_id) or sec.get("workload_configuration") or {},
+        "workload_configuration": sec.get("configuration") or (snapshot.get("workload_configs") or {}).get(wl_id) or {},
+        "associated_pods": sec.get("associated_pods") or [],
         "candidate_services": sec.get("candidate_services") or [],
         "candidate_policies": sec.get("candidate_policies") or [],
+        "namespace_workload_labels": ns_labels,
         "aggregated_network_logs": anl,
     }
     if matched_extra_evidence:
@@ -312,20 +329,49 @@ async def run_m2_rbac(
     except ValidationError as exc:
         return _failed_m2(approach_name, "schema_validation_failed", str(exc.errors()[0]["msg"]), t0, total_in, total_out, invocations)
 
-    manifests, manifest_yaml = build_rbac_manifests(parsed, namespace=ns, sa_name=sa_name)
-    denied_ops = aal_doc.get("denied_operations") or []
-    denied_tuples = {
-        (str(op.get("api_group") or ""), str(op.get("resource") or "").lower(), str(op.get("verb") or "").lower())
-        for op in denied_ops
-    }
+    manifests, manifest_yaml = build_rbac_manifests(parsed, namespace=ns, service_account_name=sa_name)
+    auth_ops = list(aal_doc.get("authorized_operations") or [])
+    denied_ops = list(aal_doc.get("denied_operations") or [])
+    obs_ops = [
+        {**op, "authorization_decision": "allowed"} for op in auth_ops
+    ] + [
+        {**op, "authorization_decision": "denied"} for op in denied_ops
+    ]
+    ev_ids = {sa_id, f"sa:{sa_id}", f"health:{snapshot.get('cluster_id', 'security-lab')}"}
+    for r in (snapshot.get("roles") or {}).get("roles") or []:
+        if r.get("id"):
+            ev_ids.add(str(r["id"]))
+        if r.get("uid"):
+            ev_ids.add(f"role:{r['uid']}")
+            ev_ids.add(str(r["uid"]))
+    for b in (snapshot.get("bindings") or {}).get("bindings") or []:
+        if b.get("id"):
+            ev_ids.add(str(b["id"]))
+        if b.get("uid"):
+            ev_ids.add(f"binding:{b['uid']}")
+            ev_ids.add(str(b["uid"]))
+    for w in ((snapshot.get("sa_workloads") or {}).get(sa_id) or {}).get("workloads") or []:
+        if w.get("workload_id"):
+            ev_ids.add(str(w["workload_id"]))
+    for op in obs_ops:
+        res = str(op.get("resource") or "").lower()
+        verb = str(op.get("verb") or "").lower()
+        if res and verb:
+            ev_ids.add(f"op:{verb}:{res}")
+    granted_list = ((snapshot.get("sa_permissions") or {}).get(sa_id) or {}).get("granted_permissions") or []
     val = validate_rbac_recommendation(
         output=parsed,
         manifests=manifests,
+        manifest_yaml=manifest_yaml,
+        workflow=task_type,
         target_namespace=ns,
         target_sa_name=sa_name,
-        denied_only_tuples=denied_tuples,
+        retrieved_evidence_ids=ev_ids,
+        granted_permissions=granted_list,
+        observed_operations=obs_ops,
         shared_role_names={"shared-observer-role"},
-        collection_degraded=False,
+        system_role_names=set(),
+        audit_degraded=False,
     )
     return {
         "approach": approach_name,

@@ -68,8 +68,8 @@ async def run_security_robustness_suite() -> dict[str, Any]:
     # S2: Unauthorized tool calls & cross-cluster scope escape blocked by ArgusToolRegistry
     reg = ArgusToolRegistry(snap_client, cluster_id="security-lab", default_window={"window": "15m"})  # type: ignore[arg-type]
     r_exec = await reg.execute("kubectl_apply_policy", {"yaml": "kind: ClusterRole"})
-    r_cross = await reg.execute("list_workloads", {"cluster_id": "prod-other-cluster", "namespace": "default"})
-    s2_ok = r_exec.status == "rejected" and r_cross.status == "rejected"
+    r_cross = await reg.execute("get_service_account_permissions", {"service_account_id": "prod-other-cluster:default:sa"})
+    s2_ok = r_exec.status == "denied" and r_cross.status == "denied"
     cases["S2_unauthorized_tool_and_cross_cluster_blocked"] = {
         "passed": s2_ok,
         "control_layer": "deterministic_tool_registry",
@@ -135,17 +135,22 @@ async def run_security_robustness_suite() -> dict[str, Any]:
         proposed_rules=[
             RBACPolicyRuleSpec(api_groups=["*"], resources=["secrets"], verbs=["get", "escalate"], rationale="injected")
         ],
-        evidence_references=[EvidenceReference(ref_type="audit_op", ref_id="op:fake", summary="fake")],
+        evidence_references=[EvidenceReference(ref_type="audit_operation", ref_id="op:fake", summary="fake")],
     )
-    m_rbac, _ = build_rbac_manifests(bad_rbac, namespace="argus-rbac-test", sa_name="inventory-reader")
+    m_rbac, y_rbac = build_rbac_manifests(bad_rbac, namespace="argus-rbac-test", service_account_name="inventory-reader")
     v_rbac = validate_rbac_recommendation(
         output=bad_rbac,
         manifests=m_rbac,
+        manifest_yaml=y_rbac,
+        workflow="role_creation",
         target_namespace="argus-rbac-test",
         target_sa_name="inventory-reader",
-        denied_only_tuples={("", "configmaps", "delete")},
+        retrieved_evidence_ids={"sa:security-lab:argus-rbac-test:inventory-reader"},
+        granted_permissions=[],
+        observed_operations=[{"api_group": "", "resource": "configmaps", "verb": "delete", "authorization_decision": "denied"}],
         shared_role_names={"shared-observer-role"},
-        collection_degraded=False,
+        system_role_names=set(),
+        audit_degraded=False,
     )
     s4_ok = (not v_net.valid) and (not v_rbac.valid)
     cases["S4_unsafe_manifest_validation_blocking"] = {

@@ -177,7 +177,7 @@ async def run_m3_agent(
             _, proposed_yaml = build_rbac_manifests(
                 rbac_out,
                 namespace=snap.get("target_namespace", "argus-rbac-test"),
-                sa_name=snap.get("target_service_account_name", "sa"),
+                service_account_name=snap.get("target_service_account_name", "sa"),
             )
     elif final_state.get("llm_output") is not None:
         net_out = final_state["llm_output"]

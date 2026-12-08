@@ -57,7 +57,7 @@ models:
     reasoning_config: null
     temperature: 0.0
     max_output_tokens: 4096
-    runtime_implementation: LocalOpenAICompatibleProvider (compatibility adapter: M2 fixed prompt chain only; native tool calling limited)
+    runtime_implementation: "LocalOpenAICompatibleProvider (compatibility adapter: M2 fixed prompt chain only; native tool calling limited)"
     hardware_requirements: "~2.9 GiB weights + ~1.0 GiB KV cache = ~3.9 GiB VRAM; borderline on 3.7 GiB free VRAM"
     pricing_usd_per_1m:
       input: 0.0

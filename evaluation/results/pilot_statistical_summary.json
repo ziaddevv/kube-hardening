@@ -1,0 +1,1352 @@
+{
+  "schema_version": "v1",
+  "generated_at": "2026-12-08T06:01:09.158401+00:00",
+  "source_file": "/home/ziad/projects/kube-hardening/evaluation/results/phase8c_pilot_v1_consolidated.json",
+  "total_records_analyzed": 27,
+  "paired_pilot_scenarios": [
+    "N1_boutique_frontend",
+    "N3_incomplete_obs",
+    "N4_unauthorized_traffic",
+    "R1_inventory_reader",
+    "R2_pod_observer",
+    "R4_rare_worker"
+  ],
+  "by_approach_paired_pilot": {
+    "M1_deterministic": {
+      "total_runs": 6,
+      "generated_count": 6,
+      "valid_recommendation_count": 6,
+      "invalid_recommendation_count": 0,
+      "abstained_count": 0,
+      "failed_count": 0,
+      "overall_success_rate": 1.0,
+      "invalid_rate": 0.0,
+      "abstention_rate": 0.0,
+      "failure_rate": 0.0,
+      "macro_precision": {
+        "n": 6,
+        "mean": 0.9697,
+        "median": 1.0,
+        "std": 0.0742,
+        "ci95_halfwidth": 0.0841,
+        "min": 0.8182,
+        "max": 1.0
+      },
+      "macro_recall": {
+        "n": 6,
+        "mean": 0.882,
+        "median": 1.0,
+        "std": 0.1834,
+        "ci95_halfwidth": 0.2078,
+        "min": 0.625,
+        "max": 1.0
+      },
+      "macro_f1": {
+        "n": 6,
+        "mean": 0.9115,
+        "median": 0.95,
+        "std": 0.1061,
+        "ci95_halfwidth": 0.1203,
+        "min": 0.7692,
+        "max": 1.0
+      },
+      "unnecessary_blocking_rate": {
+        "n": 6,
+        "mean": 0.9167,
+        "median": 1.0,
+        "std": 0.2041,
+        "ci95_halfwidth": 0.2313,
+        "min": 0.5,
+        "max": 1.0
+      },
+      "rare_preservation": {
+        "n": 2,
+        "mean": 0.0,
+        "median": 0.0,
+        "std": 0.0,
+        "ci95_halfwidth": null,
+        "min": 0.0,
+        "max": 0.0
+      },
+      "excessive_reduction": {
+        "n": 4,
+        "mean": 0.8333,
+        "median": 1.0,
+        "std": 0.3334,
+        "ci95_halfwidth": 0.7172,
+        "min": 0.3333,
+        "max": 1.0
+      },
+      "micro": {
+        "tp": 31,
+        "fp": 2,
+        "fn": 4,
+        "tn": 33,
+        "micro_precision": 0.9394,
+        "micro_recall": 0.8857,
+        "micro_f1": 0.9118,
+        "micro_unnecessary_blocking_rate": 0.9429
+      },
+      "latency_ms": {
+        "n": 6,
+        "mean": 1.8333,
+        "median": 1.5,
+        "std": 0.9832,
+        "ci95_halfwidth": 1.1142,
+        "min": 1.0,
+        "max": 3.0
+      },
+      "input_tokens": {
+        "n": 6,
+        "mean": 0.0,
+        "median": 0.0,
+        "std": 0.0,
+        "ci95_halfwidth": 0.0,
+        "min": 0.0,
+        "max": 0.0
+      },
+      "output_tokens": {
+        "n": 6,
+        "mean": 0.0,
+        "median": 0.0,
+        "std": 0.0,
+        "ci95_halfwidth": 0.0,
+        "min": 0.0,
+        "max": 0.0
+      },
+      "tool_calls": {
+        "n": 6,
+        "mean": 0.0,
+        "median": 0.0,
+        "std": 0.0,
+        "ci95_halfwidth": 0.0,
+        "min": 0.0,
+        "max": 0.0
+      },
+      "total_cost_usd": 0.0
+    },
+    "M2_kubeguard_chain": {
+      "total_runs": 6,
+      "generated_count": 2,
+      "valid_recommendation_count": 0,
+      "invalid_recommendation_count": 2,
+      "abstained_count": 4,
+      "failed_count": 0,
+      "overall_success_rate": 0.0,
+      "invalid_rate": 0.3333,
+      "abstention_rate": 0.6667,
+      "failure_rate": 0.0,
+      "macro_precision": {
+        "n": 2,
+        "mean": 1.0,
+        "median": 1.0,
+        "std": 0.0,
+        "ci95_halfwidth": null,
+        "min": 1.0,
+        "max": 1.0
+      },
+      "macro_recall": {
+        "n": 2,
+        "mean": 1.0,
+        "median": 1.0,
+        "std": 0.0,
+        "ci95_halfwidth": null,
+        "min": 1.0,
+        "max": 1.0
+      },
+      "macro_f1": {
+        "n": 2,
+        "mean": 1.0,
+        "median": 1.0,
+        "std": 0.0,
+        "ci95_halfwidth": null,
+        "min": 1.0,
+        "max": 1.0
+      },
+      "unnecessary_blocking_rate": {
+        "n": 2,
+        "mean": 1.0,
+        "median": 1.0,
+        "std": 0.0,
+        "ci95_halfwidth": null,
+        "min": 1.0,
+        "max": 1.0
+      },
+      "rare_preservation": {
+        "n": 0,
+        "mean": null,
+        "median": null,
+        "std": null,
+        "ci95_halfwidth": null,
+        "min": null,
+        "max": null
+      },
+      "excessive_reduction": {
+        "n": 2,
+        "mean": 1.0,
+        "median": 1.0,
+        "std": 0.0,
+        "ci95_halfwidth": null,
+        "min": 1.0,
+        "max": 1.0
+      },
+      "micro": {
+        "tp": 18,
+        "fp": 0,
+        "fn": 0,
+        "tn": 12,
+        "micro_precision": 1.0,
+        "micro_recall": 1.0,
+        "micro_f1": 1.0,
+        "micro_unnecessary_blocking_rate": 1.0
+      },
+      "latency_ms": {
+        "n": 6,
+        "mean": 92280.8333,
+        "median": 94763.0,
+        "std": 34540.8485,
+        "ci95_halfwidth": 39145.0487,
+        "min": 48168.0,
+        "max": 140337.0
+      },
+      "input_tokens": {
+        "n": 6,
+        "mean": 26890.0,
+        "median": 26185.5,
+        "std": 5835.7608,
+        "ci95_halfwidth": 6613.6516,
+        "min": 21084.0,
+        "max": 34124.0
+      },
+      "output_tokens": {
+        "n": 6,
+        "mean": 9859.0,
+        "median": 10480.5,
+        "std": 3672.8412,
+        "ci95_halfwidth": 4162.4209,
+        "min": 4775.0,
+        "max": 14119.0
+      },
+      "tool_calls": {
+        "n": 6,
+        "mean": 0.0,
+        "median": 0.0,
+        "std": 0.0,
+        "ci95_halfwidth": 0.0,
+        "min": 0.0,
+        "max": 0.0
+      },
+      "total_cost_usd": 0.99489
+    },
+    "M3_argus_agent": {
+      "total_runs": 6,
+      "generated_count": 4,
+      "valid_recommendation_count": 4,
+      "invalid_recommendation_count": 0,
+      "abstained_count": 2,
+      "failed_count": 0,
+      "overall_success_rate": 0.6667,
+      "invalid_rate": 0.0,
+      "abstention_rate": 0.3333,
+      "failure_rate": 0.0,
+      "macro_precision": {
+        "n": 4,
+        "mean": 1.0,
+        "median": 1.0,
+        "std": 0.0,
+        "ci95_halfwidth": 0.0,
+        "min": 1.0,
+        "max": 1.0
+      },
+      "macro_recall": {
+        "n": 4,
+        "mean": 1.0,
+        "median": 1.0,
+        "std": 0.0,
+        "ci95_halfwidth": 0.0,
+        "min": 1.0,
+        "max": 1.0
+      },
+      "macro_f1": {
+        "n": 4,
+        "mean": 1.0,
+        "median": 1.0,
+        "std": 0.0,
+        "ci95_halfwidth": 0.0,
+        "min": 1.0,
+        "max": 1.0
+      },
+      "unnecessary_blocking_rate": {
+        "n": 4,
+        "mean": 1.0,
+        "median": 1.0,
+        "std": 0.0,
+        "ci95_halfwidth": 0.0,
+        "min": 1.0,
+        "max": 1.0
+      },
+      "rare_preservation": {
+        "n": 1,
+        "mean": 1.0,
+        "median": 1.0,
+        "std": 0.0,
+        "ci95_halfwidth": null,
+        "min": 1.0,
+        "max": 1.0
+      },
+      "excessive_reduction": {
+        "n": 2,
+        "mean": 1.0,
+        "median": 1.0,
+        "std": 0.0,
+        "ci95_halfwidth": null,
+        "min": 1.0,
+        "max": 1.0
+      },
+      "micro": {
+        "tp": 18,
+        "fp": 0,
+        "fn": 0,
+        "tn": 23,
+        "micro_precision": 1.0,
+        "micro_recall": 1.0,
+        "micro_f1": 1.0,
+        "micro_unnecessary_blocking_rate": 1.0
+      },
+      "latency_ms": {
+        "n": 6,
+        "mean": 87279.1667,
+        "median": 87651.5,
+        "std": 22049.234,
+        "ci95_halfwidth": 24988.3363,
+        "min": 61007.0,
+        "max": 115291.0
+      },
+      "input_tokens": {
+        "n": 6,
+        "mean": 67204.3333,
+        "median": 67286.0,
+        "std": 14188.3469,
+        "ci95_halfwidth": 16079.6146,
+        "min": 48768.0,
+        "max": 90612.0
+      },
+      "output_tokens": {
+        "n": 6,
+        "mean": 8021.5,
+        "median": 8049.0,
+        "std": 2009.6386,
+        "ci95_halfwidth": 2277.518,
+        "min": 5494.0,
+        "max": 10984.0
+      },
+      "tool_calls": {
+        "n": 6,
+        "mean": 7.6667,
+        "median": 8.5,
+        "std": 2.8752,
+        "ci95_halfwidth": 3.2584,
+        "min": 3.0,
+        "max": 10.0
+      },
+      "total_cost_usd": 1.489355
+    }
+  },
+  "by_domain_and_approach_paired_pilot": {
+    "network": {
+      "M1_deterministic": {
+        "total_runs": 3,
+        "generated_count": 3,
+        "valid_recommendation_count": 3,
+        "invalid_recommendation_count": 0,
+        "abstained_count": 0,
+        "failed_count": 0,
+        "overall_success_rate": 1.0,
+        "invalid_rate": 0.0,
+        "abstention_rate": 0.0,
+        "failure_rate": 0.0,
+        "macro_precision": {
+          "n": 3,
+          "mean": 0.9394,
+          "median": 1.0,
+          "std": 0.105,
+          "ci95_halfwidth": 0.77,
+          "min": 0.8182,
+          "max": 1.0
+        },
+        "macro_recall": {
+          "n": 3,
+          "mean": 0.875,
+          "median": 1.0,
+          "std": 0.2165,
+          "ci95_halfwidth": 1.5882,
+          "min": 0.625,
+          "max": 1.0
+        },
+        "macro_f1": {
+          "n": 3,
+          "mean": 0.8897,
+          "median": 0.9,
+          "std": 0.1157,
+          "ci95_halfwidth": 0.8491,
+          "min": 0.7692,
+          "max": 1.0
+        },
+        "unnecessary_blocking_rate": {
+          "n": 3,
+          "mean": 0.8333,
+          "median": 1.0,
+          "std": 0.2887,
+          "ci95_halfwidth": 2.1177,
+          "min": 0.5,
+          "max": 1.0
+        },
+        "rare_preservation": {
+          "n": 1,
+          "mean": 0.0,
+          "median": 0.0,
+          "std": 0.0,
+          "ci95_halfwidth": null,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "excessive_reduction": {
+          "n": 3,
+          "mean": 0.7778,
+          "median": 1.0,
+          "std": 0.3849,
+          "ci95_halfwidth": 2.8237,
+          "min": 0.3333,
+          "max": 1.0
+        },
+        "micro": {
+          "tp": 23,
+          "fp": 2,
+          "fn": 3,
+          "tn": 14,
+          "micro_precision": 0.92,
+          "micro_recall": 0.8846,
+          "micro_f1": 0.902,
+          "micro_unnecessary_blocking_rate": 0.875
+        },
+        "latency_ms": {
+          "n": 3,
+          "mean": 2.6667,
+          "median": 3.0,
+          "std": 0.5774,
+          "ci95_halfwidth": 4.2353,
+          "min": 2.0,
+          "max": 3.0
+        },
+        "input_tokens": {
+          "n": 3,
+          "mean": 0.0,
+          "median": 0.0,
+          "std": 0.0,
+          "ci95_halfwidth": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "output_tokens": {
+          "n": 3,
+          "mean": 0.0,
+          "median": 0.0,
+          "std": 0.0,
+          "ci95_halfwidth": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "tool_calls": {
+          "n": 3,
+          "mean": 0.0,
+          "median": 0.0,
+          "std": 0.0,
+          "ci95_halfwidth": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "total_cost_usd": 0.0
+      },
+      "M2_kubeguard_chain": {
+        "total_runs": 3,
+        "generated_count": 2,
+        "valid_recommendation_count": 0,
+        "invalid_recommendation_count": 2,
+        "abstained_count": 1,
+        "failed_count": 0,
+        "overall_success_rate": 0.0,
+        "invalid_rate": 0.6667,
+        "abstention_rate": 0.3333,
+        "failure_rate": 0.0,
+        "macro_precision": {
+          "n": 2,
+          "mean": 1.0,
+          "median": 1.0,
+          "std": 0.0,
+          "ci95_halfwidth": null,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "macro_recall": {
+          "n": 2,
+          "mean": 1.0,
+          "median": 1.0,
+          "std": 0.0,
+          "ci95_halfwidth": null,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "macro_f1": {
+          "n": 2,
+          "mean": 1.0,
+          "median": 1.0,
+          "std": 0.0,
+          "ci95_halfwidth": null,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "unnecessary_blocking_rate": {
+          "n": 2,
+          "mean": 1.0,
+          "median": 1.0,
+          "std": 0.0,
+          "ci95_halfwidth": null,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "rare_preservation": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "std": null,
+          "ci95_halfwidth": null,
+          "min": null,
+          "max": null
+        },
+        "excessive_reduction": {
+          "n": 2,
+          "mean": 1.0,
+          "median": 1.0,
+          "std": 0.0,
+          "ci95_halfwidth": null,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "micro": {
+          "tp": 18,
+          "fp": 0,
+          "fn": 0,
+          "tn": 12,
+          "micro_precision": 1.0,
+          "micro_recall": 1.0,
+          "micro_f1": 1.0,
+          "micro_unnecessary_blocking_rate": 1.0
+        },
+        "latency_ms": {
+          "n": 3,
+          "mean": 120252.6667,
+          "median": 114273.0,
+          "std": 17861.6696,
+          "ci95_halfwidth": 131029.8594,
+          "min": 106148.0,
+          "max": 140337.0
+        },
+        "input_tokens": {
+          "n": 3,
+          "mean": 21699.0,
+          "median": 21786.0,
+          "std": 576.4451,
+          "ci95_halfwidth": 4228.6935,
+          "min": 21084.0,
+          "max": 22227.0
+        },
+        "output_tokens": {
+          "n": 3,
+          "mean": 12922.3333,
+          "median": 12647.0,
+          "std": 1085.5125,
+          "ci95_halfwidth": 7963.116,
+          "min": 12001.0,
+          "max": 14119.0
+        },
+        "tool_calls": {
+          "n": 3,
+          "mean": 0.0,
+          "median": 0.0,
+          "std": 0.0,
+          "ci95_halfwidth": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "total_cost_usd": 0.550412
+      },
+      "M3_argus_agent": {
+        "total_runs": 3,
+        "generated_count": 1,
+        "valid_recommendation_count": 1,
+        "invalid_recommendation_count": 0,
+        "abstained_count": 2,
+        "failed_count": 0,
+        "overall_success_rate": 0.3333,
+        "invalid_rate": 0.0,
+        "abstention_rate": 0.6667,
+        "failure_rate": 0.0,
+        "macro_precision": {
+          "n": 1,
+          "mean": 1.0,
+          "median": 1.0,
+          "std": 0.0,
+          "ci95_halfwidth": null,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "macro_recall": {
+          "n": 1,
+          "mean": 1.0,
+          "median": 1.0,
+          "std": 0.0,
+          "ci95_halfwidth": null,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "macro_f1": {
+          "n": 1,
+          "mean": 1.0,
+          "median": 1.0,
+          "std": 0.0,
+          "ci95_halfwidth": null,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "unnecessary_blocking_rate": {
+          "n": 1,
+          "mean": 1.0,
+          "median": 1.0,
+          "std": 0.0,
+          "ci95_halfwidth": null,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "rare_preservation": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "std": null,
+          "ci95_halfwidth": null,
+          "min": null,
+          "max": null
+        },
+        "excessive_reduction": {
+          "n": 1,
+          "mean": 1.0,
+          "median": 1.0,
+          "std": 0.0,
+          "ci95_halfwidth": null,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "micro": {
+          "tp": 9,
+          "fp": 0,
+          "fn": 0,
+          "tn": 4,
+          "micro_precision": 1.0,
+          "micro_recall": 1.0,
+          "micro_f1": 1.0,
+          "micro_unnecessary_blocking_rate": 1.0
+        },
+        "latency_ms": {
+          "n": 3,
+          "mean": 101677.6667,
+          "median": 107244.0,
+          "std": 17090.4436,
+          "ci95_halfwidth": 125372.2901,
+          "min": 82498.0,
+          "max": 115291.0
+        },
+        "input_tokens": {
+          "n": 3,
+          "mean": 56938.3333,
+          "median": 58285.0,
+          "std": 7587.1696,
+          "ci95_halfwidth": 55658.0536,
+          "min": 48768.0,
+          "max": 63762.0
+        },
+        "output_tokens": {
+          "n": 3,
+          "mean": 9357.6667,
+          "median": 9318.0,
+          "std": 1606.8672,
+          "ci95_halfwidth": 11787.6768,
+          "min": 7771.0,
+          "max": 10984.0
+        },
+        "tool_calls": {
+          "n": 3,
+          "mean": 10.0,
+          "median": 10.0,
+          "std": 0.0,
+          "ci95_halfwidth": 0.0,
+          "min": 10.0,
+          "max": 10.0
+        },
+        "total_cost_usd": 0.707768
+      }
+    },
+    "rbac": {
+      "M1_deterministic": {
+        "total_runs": 3,
+        "generated_count": 3,
+        "valid_recommendation_count": 3,
+        "invalid_recommendation_count": 0,
+        "abstained_count": 0,
+        "failed_count": 0,
+        "overall_success_rate": 1.0,
+        "invalid_rate": 0.0,
+        "abstention_rate": 0.0,
+        "failure_rate": 0.0,
+        "macro_precision": {
+          "n": 3,
+          "mean": 1.0,
+          "median": 1.0,
+          "std": 0.0,
+          "ci95_halfwidth": 0.0,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "macro_recall": {
+          "n": 3,
+          "mean": 0.8889,
+          "median": 1.0,
+          "std": 0.1924,
+          "ci95_halfwidth": 1.4116,
+          "min": 0.6667,
+          "max": 1.0
+        },
+        "macro_f1": {
+          "n": 3,
+          "mean": 0.9333,
+          "median": 1.0,
+          "std": 0.1155,
+          "ci95_halfwidth": 0.8471,
+          "min": 0.8,
+          "max": 1.0
+        },
+        "unnecessary_blocking_rate": {
+          "n": 3,
+          "mean": 1.0,
+          "median": 1.0,
+          "std": 0.0,
+          "ci95_halfwidth": 0.0,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "rare_preservation": {
+          "n": 1,
+          "mean": 0.0,
+          "median": 0.0,
+          "std": 0.0,
+          "ci95_halfwidth": null,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "excessive_reduction": {
+          "n": 1,
+          "mean": 1.0,
+          "median": 1.0,
+          "std": 0.0,
+          "ci95_halfwidth": null,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "micro": {
+          "tp": 8,
+          "fp": 0,
+          "fn": 1,
+          "tn": 19,
+          "micro_precision": 1.0,
+          "micro_recall": 0.8889,
+          "micro_f1": 0.9412,
+          "micro_unnecessary_blocking_rate": 1.0
+        },
+        "latency_ms": {
+          "n": 3,
+          "mean": 1.0,
+          "median": 1.0,
+          "std": 0.0,
+          "ci95_halfwidth": 0.0,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "input_tokens": {
+          "n": 3,
+          "mean": 0.0,
+          "median": 0.0,
+          "std": 0.0,
+          "ci95_halfwidth": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "output_tokens": {
+          "n": 3,
+          "mean": 0.0,
+          "median": 0.0,
+          "std": 0.0,
+          "ci95_halfwidth": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "tool_calls": {
+          "n": 3,
+          "mean": 0.0,
+          "median": 0.0,
+          "std": 0.0,
+          "ci95_halfwidth": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "total_cost_usd": 0.0
+      },
+      "M2_kubeguard_chain": {
+        "total_runs": 3,
+        "generated_count": 0,
+        "valid_recommendation_count": 0,
+        "invalid_recommendation_count": 0,
+        "abstained_count": 3,
+        "failed_count": 0,
+        "overall_success_rate": 0.0,
+        "invalid_rate": 0.0,
+        "abstention_rate": 1.0,
+        "failure_rate": 0.0,
+        "macro_precision": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "std": null,
+          "ci95_halfwidth": null,
+          "min": null,
+          "max": null
+        },
+        "macro_recall": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "std": null,
+          "ci95_halfwidth": null,
+          "min": null,
+          "max": null
+        },
+        "macro_f1": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "std": null,
+          "ci95_halfwidth": null,
+          "min": null,
+          "max": null
+        },
+        "unnecessary_blocking_rate": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "std": null,
+          "ci95_halfwidth": null,
+          "min": null,
+          "max": null
+        },
+        "rare_preservation": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "std": null,
+          "ci95_halfwidth": null,
+          "min": null,
+          "max": null
+        },
+        "excessive_reduction": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "std": null,
+          "ci95_halfwidth": null,
+          "min": null,
+          "max": null
+        },
+        "micro": {
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "tn": 0,
+          "micro_precision": null,
+          "micro_recall": null,
+          "micro_f1": null,
+          "micro_unnecessary_blocking_rate": null
+        },
+        "latency_ms": {
+          "n": 3,
+          "mean": 64309.0,
+          "median": 61381.0,
+          "std": 17786.678,
+          "ci95_halfwidth": 130479.7349,
+          "min": 48168.0,
+          "max": 83378.0
+        },
+        "input_tokens": {
+          "n": 3,
+          "mean": 32081.0,
+          "median": 31975.0,
+          "std": 1992.1162,
+          "ci95_halfwidth": 14613.791,
+          "min": 30144.0,
+          "max": 34124.0
+        },
+        "output_tokens": {
+          "n": 3,
+          "mean": 6795.6667,
+          "median": 6652.0,
+          "std": 2096.1957,
+          "ci95_halfwidth": 15377.2985,
+          "min": 4775.0,
+          "max": 8960.0
+        },
+        "tool_calls": {
+          "n": 3,
+          "mean": 0.0,
+          "median": 0.0,
+          "std": 0.0,
+          "ci95_halfwidth": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "total_cost_usd": 0.444478
+      },
+      "M3_argus_agent": {
+        "total_runs": 3,
+        "generated_count": 3,
+        "valid_recommendation_count": 3,
+        "invalid_recommendation_count": 0,
+        "abstained_count": 0,
+        "failed_count": 0,
+        "overall_success_rate": 1.0,
+        "invalid_rate": 0.0,
+        "abstention_rate": 0.0,
+        "failure_rate": 0.0,
+        "macro_precision": {
+          "n": 3,
+          "mean": 1.0,
+          "median": 1.0,
+          "std": 0.0,
+          "ci95_halfwidth": 0.0,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "macro_recall": {
+          "n": 3,
+          "mean": 1.0,
+          "median": 1.0,
+          "std": 0.0,
+          "ci95_halfwidth": 0.0,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "macro_f1": {
+          "n": 3,
+          "mean": 1.0,
+          "median": 1.0,
+          "std": 0.0,
+          "ci95_halfwidth": 0.0,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "unnecessary_blocking_rate": {
+          "n": 3,
+          "mean": 1.0,
+          "median": 1.0,
+          "std": 0.0,
+          "ci95_halfwidth": 0.0,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "rare_preservation": {
+          "n": 1,
+          "mean": 1.0,
+          "median": 1.0,
+          "std": 0.0,
+          "ci95_halfwidth": null,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "excessive_reduction": {
+          "n": 1,
+          "mean": 1.0,
+          "median": 1.0,
+          "std": 0.0,
+          "ci95_halfwidth": null,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "micro": {
+          "tp": 9,
+          "fp": 0,
+          "fn": 0,
+          "tn": 19,
+          "micro_precision": 1.0,
+          "micro_recall": 1.0,
+          "micro_f1": 1.0,
+          "micro_unnecessary_blocking_rate": 1.0
+        },
+        "latency_ms": {
+          "n": 3,
+          "mean": 72880.6667,
+          "median": 64830.0,
+          "std": 17360.5336,
+          "ci95_halfwidth": 127353.6196,
+          "min": 61007.0,
+          "max": 92805.0
+        },
+        "input_tokens": {
+          "n": 3,
+          "mean": 77470.3333,
+          "median": 70989.0,
+          "std": 11381.3691,
+          "ci95_halfwidth": 83491.5899,
+          "min": 70810.0,
+          "max": 90612.0
+        },
+        "output_tokens": {
+          "n": 3,
+          "mean": 6685.3333,
+          "median": 6235.0,
+          "std": 1469.2081,
+          "ci95_halfwidth": 10777.8349,
+          "min": 5494.0,
+          "max": 8327.0
+        },
+        "tool_calls": {
+          "n": 3,
+          "mean": 5.3333,
+          "median": 6.0,
+          "std": 2.0817,
+          "ci95_halfwidth": 15.2707,
+          "min": 3.0,
+          "max": 7.0
+        },
+        "total_cost_usd": 0.781587
+      }
+    }
+  },
+  "m1_all_catalog_12_scenarios": {
+    "total_runs": 12,
+    "generated_count": 12,
+    "valid_recommendation_count": 12,
+    "invalid_recommendation_count": 0,
+    "abstained_count": 0,
+    "failed_count": 0,
+    "overall_success_rate": 1.0,
+    "invalid_rate": 0.0,
+    "abstention_rate": 0.0,
+    "failure_rate": 0.0,
+    "macro_precision": {
+      "n": 12,
+      "mean": 0.9571,
+      "median": 1.0,
+      "std": 0.1053,
+      "ci95_halfwidth": 0.0677,
+      "min": 0.6667,
+      "max": 1.0
+    },
+    "macro_recall": {
+      "n": 12,
+      "mean": 0.9306,
+      "median": 1.0,
+      "std": 0.138,
+      "ci95_halfwidth": 0.0888,
+      "min": 0.625,
+      "max": 1.0
+    },
+    "macro_f1": {
+      "n": 12,
+      "mean": 0.9335,
+      "median": 1.0,
+      "std": 0.0928,
+      "ci95_halfwidth": 0.0597,
+      "min": 0.7692,
+      "max": 1.0
+    },
+    "unnecessary_blocking_rate": {
+      "n": 12,
+      "mean": 0.9417,
+      "median": 1.0,
+      "std": 0.1505,
+      "ci95_halfwidth": 0.0968,
+      "min": 0.5,
+      "max": 1.0
+    },
+    "rare_preservation": {
+      "n": 2,
+      "mean": 0.0,
+      "median": 0.0,
+      "std": 0.0,
+      "ci95_halfwidth": null,
+      "min": 0.0,
+      "max": 0.0
+    },
+    "excessive_reduction": {
+      "n": 10,
+      "mean": 0.9133,
+      "median": 1.0,
+      "std": 0.2133,
+      "ci95_halfwidth": 0.1555,
+      "min": 0.3333,
+      "max": 1.0
+    },
+    "micro": {
+      "tp": 56,
+      "fp": 3,
+      "fn": 5,
+      "tn": 55,
+      "micro_precision": 0.9492,
+      "micro_recall": 0.918,
+      "micro_f1": 0.9333,
+      "micro_unnecessary_blocking_rate": 0.9483
+    },
+    "latency_ms": {
+      "n": 12,
+      "mean": 1.6667,
+      "median": 1.0,
+      "std": 1.0731,
+      "ci95_halfwidth": 0.6902,
+      "min": 0.0,
+      "max": 3.0
+    },
+    "input_tokens": {
+      "n": 12,
+      "mean": 0.0,
+      "median": 0.0,
+      "std": 0.0,
+      "ci95_halfwidth": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    },
+    "output_tokens": {
+      "n": 12,
+      "mean": 0.0,
+      "median": 0.0,
+      "std": 0.0,
+      "ci95_halfwidth": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    },
+    "tool_calls": {
+      "n": 12,
+      "mean": 0.0,
+      "median": 0.0,
+      "std": 0.0,
+      "ci95_halfwidth": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    },
+    "total_cost_usd": 0.0
+  },
+  "observation_window_sweep_n1_m1": [
+    {
+      "window": "15m",
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "fp": 0,
+      "fn": 0,
+      "excessive_reduction": 1.0
+    },
+    {
+      "window": "5m",
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "fp": 0,
+      "fn": 0,
+      "excessive_reduction": 1.0
+    },
+    {
+      "window": "1h",
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "fp": 0,
+      "fn": 0,
+      "excessive_reduction": 1.0
+    },
+    {
+      "window": "24h",
+      "precision": 0.9,
+      "recall": 1.0,
+      "f1": 0.9474,
+      "fp": 1,
+      "fn": 0,
+      "excessive_reduction": 0.8
+    }
+  ],
+  "paired_comparisons": {
+    "M2_vs_M1_f1": {
+      "approach_a": "M1_deterministic",
+      "approach_b": "M2_kubeguard_chain",
+      "metric": "f1",
+      "paired_n": 2,
+      "mean_diff_b_minus_a": 0.05,
+      "cohens_d": 0.7071,
+      "statistical_significance_note": "Pilot sample size (n<10); report descriptive paired differences & effect sizes only \u2014 do not claim formal p-value significance.",
+      "pairs": [
+        {
+          "scenario_id": "N1_boutique_frontend",
+          "window": "15m",
+          "M1_deterministic": 1.0,
+          "M2_kubeguard_chain": 1.0,
+          "diff": 0.0
+        },
+        {
+          "scenario_id": "N4_unauthorized_traffic",
+          "window": "15m",
+          "M1_deterministic": 0.9,
+          "M2_kubeguard_chain": 1.0,
+          "diff": 0.1
+        }
+      ]
+    },
+    "M3_vs_M1_f1": {
+      "approach_a": "M1_deterministic",
+      "approach_b": "M3_argus_agent",
+      "metric": "f1",
+      "paired_n": 4,
+      "mean_diff_b_minus_a": 0.075,
+      "cohens_d": 0.7833,
+      "statistical_significance_note": "Pilot sample size (n<10); report descriptive paired differences & effect sizes only \u2014 do not claim formal p-value significance.",
+      "pairs": [
+        {
+          "scenario_id": "N4_unauthorized_traffic",
+          "window": "15m",
+          "M1_deterministic": 0.9,
+          "M3_argus_agent": 1.0,
+          "diff": 0.1
+        },
+        {
+          "scenario_id": "R1_inventory_reader",
+          "window": "24h",
+          "M1_deterministic": 1.0,
+          "M3_argus_agent": 1.0,
+          "diff": 0.0
+        },
+        {
+          "scenario_id": "R2_pod_observer",
+          "window": "24h",
+          "M1_deterministic": 1.0,
+          "M3_argus_agent": 1.0,
+          "diff": 0.0
+        },
+        {
+          "scenario_id": "R4_rare_worker",
+          "window": "24h",
+          "M1_deterministic": 0.8,
+          "M3_argus_agent": 1.0,
+          "diff": 0.2
+        }
+      ]
+    },
+    "M3_vs_M2_f1": {
+      "approach_a": "M2_kubeguard_chain",
+      "approach_b": "M3_argus_agent",
+      "metric": "f1",
+      "paired_n": 1,
+      "mean_diff_b_minus_a": 0.0,
+      "cohens_d": null,
+      "statistical_significance_note": "Pilot sample size (n<10); report descriptive paired differences & effect sizes only \u2014 do not claim formal p-value significance.",
+      "pairs": [
+        {
+          "scenario_id": "N4_unauthorized_traffic",
+          "window": "15m",
+          "M2_kubeguard_chain": 1.0,
+          "M3_argus_agent": 1.0,
+          "diff": 0.0
+        }
+      ]
+    },
+    "M3_vs_M1_recall": {
+      "approach_a": "M1_deterministic",
+      "approach_b": "M3_argus_agent",
+      "metric": "recall",
+      "paired_n": 4,
+      "mean_diff_b_minus_a": 0.0833,
+      "cohens_d": 0.5,
+      "statistical_significance_note": "Pilot sample size (n<10); report descriptive paired differences & effect sizes only \u2014 do not claim formal p-value significance.",
+      "pairs": [
+        {
+          "scenario_id": "N4_unauthorized_traffic",
+          "window": "15m",
+          "M1_deterministic": 1.0,
+          "M3_argus_agent": 1.0,
+          "diff": 0.0
+        },
+        {
+          "scenario_id": "R1_inventory_reader",
+          "window": "24h",
+          "M1_deterministic": 1.0,
+          "M3_argus_agent": 1.0,
+          "diff": 0.0
+        },
+        {
+          "scenario_id": "R2_pod_observer",
+          "window": "24h",
+          "M1_deterministic": 1.0,
+          "M3_argus_agent": 1.0,
+          "diff": 0.0
+        },
+        {
+          "scenario_id": "R4_rare_worker",
+          "window": "24h",
+          "M1_deterministic": 0.6667,
+          "M3_argus_agent": 1.0,
+          "diff": 0.3333
+        }
+      ]
+    },
+    "M3_vs_M1_precision": {
+      "approach_a": "M1_deterministic",
+      "approach_b": "M3_argus_agent",
+      "metric": "precision",
+      "paired_n": 4,
+      "mean_diff_b_minus_a": 0.0454,
+      "cohens_d": 0.5,
+      "statistical_significance_note": "Pilot sample size (n<10); report descriptive paired differences & effect sizes only \u2014 do not claim formal p-value significance.",
+      "pairs": [
+        {
+          "scenario_id": "N4_unauthorized_traffic",
+          "window": "15m",
+          "M1_deterministic": 0.8182,
+          "M3_argus_agent": 1.0,
+          "diff": 0.1818
+        },
+        {
+          "scenario_id": "R1_inventory_reader",
+          "window": "24h",
+          "M1_deterministic": 1.0,
+          "M3_argus_agent": 1.0,
+          "diff": 0.0
+        },
+        {
+          "scenario_id": "R2_pod_observer",
+          "window": "24h",
+          "M1_deterministic": 1.0,
+          "M3_argus_agent": 1.0,
+          "diff": 0.0
+        },
+        {
+          "scenario_id": "R4_rare_worker",
+          "window": "24h",
+          "M1_deterministic": 1.0,
+          "M3_argus_agent": 1.0,
+          "diff": 0.0
+        }
+      ]
+    }
+  }
+}

@@ -124,13 +124,36 @@ class SnapshotArgusClient:
         if cfg is not None:
             return copy.deepcopy(cfg)
         sec = (self._snap.get("security_contexts") or {}).get(workload_id)
-        if sec and sec.get("workload_configuration"):
-            return copy.deepcopy(sec["workload_configuration"])
+        if sec and (sec.get("configuration") or sec.get("workload_configuration")):
+            return copy.deepcopy(sec.get("configuration") or sec.get("workload_configuration"))
         raise SnapshotReplayError(404, f"Configuration for {workload_id} not in snapshot")
 
     async def get_workload_pods(self, workload_id: str) -> dict[str, Any]:
+        self.call_log.append({"method": "get_workload_pods", "workload_id": workload_id})
         sec = (self._snap.get("security_contexts") or {}).get(workload_id) or {}
-        return {"workload_id": workload_id, "pods": copy.deepcopy(sec.get("pods") or [])}
+        pods = sec.get("associated_pods") or sec.get("pods") or []
+        if pods:
+            return {"workload_id": workload_id, "pods": copy.deepcopy(pods)}
+        # Fall back to peer workload's frozen Deployment pod template labels captured in workload_configs
+        cfg = (self._snap.get("workload_configs") or {}).get(workload_id) or {}
+        res = cfg.get("resource") or cfg
+        tpl_labels = ((((res.get("spec") or {}).get("template") or {}).get("metadata") or {}).get("labels")) or {}
+        wl_meta = cfg.get("workload") or {}
+        ns = wl_meta.get("namespace") or (res.get("metadata") or {}).get("namespace") or ""
+        name = wl_meta.get("name") or (res.get("metadata") or {}).get("name") or workload_id
+        if tpl_labels:
+            return {
+                "workload_id": workload_id,
+                "pods": [
+                    {
+                        "name": f"{name}-snapshot-pod",
+                        "namespace": ns,
+                        "status": "Running",
+                        "labels": copy.deepcopy(tpl_labels),
+                    }
+                ],
+            }
+        return {"workload_id": workload_id, "pods": []}
 
     async def get_workload_services(self, workload_id: str) -> dict[str, Any]:
         self.call_log.append({"method": "get_workload_services", "workload_id": workload_id})

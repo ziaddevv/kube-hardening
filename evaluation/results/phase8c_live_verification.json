@@ -1,0 +1,59 @@
+{
+  "schema_version": "v1",
+  "executed_at": "2026-12-08T05:35:42.595515+00:00",
+  "boutique_non_destructive_app_verification": {
+    "total": 3,
+    "passed": 3,
+    "success_rate": 1.0,
+    "checks": [
+      {
+        "operation": "storefront_home",
+        "path": "/",
+        "http_status": 200,
+        "passed": true,
+        "latency_ms": 21,
+        "bytes": 10499
+      },
+      {
+        "operation": "product_browse",
+        "path": "/product/OLJCESPC7Z",
+        "http_status": 200,
+        "passed": true,
+        "latency_ms": 6,
+        "bytes": 7975
+      },
+      {
+        "operation": "cart_view",
+        "path": "/cart",
+        "http_status": 200,
+        "passed": true,
+        "latency_ms": 5,
+        "bytes": 6883
+      }
+    ]
+  },
+  "rbac_live_sar_and_app_verification": [
+    {
+      "service_account": "inventory-reader",
+      "sar_status": "passed",
+      "total_checks": 5,
+      "allowed_count": 3,
+      "denied_count": 2,
+      "inconclusive_count": 0,
+      "model_mismatch_count": 0,
+      "app_verification_status": "passed",
+      "app_successful_ops": 16
+    },
+    {
+      "service_account": "rare-worker",
+      "sar_status": "passed",
+      "total_checks": 4,
+      "allowed_count": 3,
+      "denied_count": 1,
+      "inconclusive_count": 0,
+      "model_mismatch_count": 0,
+      "app_verification_status": "passed",
+      "app_successful_ops": 14
+    }
+  ]
+}
