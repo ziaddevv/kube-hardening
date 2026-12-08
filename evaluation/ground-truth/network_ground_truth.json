@@ -1,0 +1,136 @@
+{
+  "schema_version": "v1",
+  "frozen_at": "2026-12-08T07:20:00Z",
+  "ground_truth_version": "phase8-net-gt-v1.0",
+  "isolation_notice": "Independent ground truth derived from Online Boutique v0.10.7 source/manifests and controlled scenario specifications. NEVER accessible to LLM agents or baseline generators.",
+  "scenarios": {
+    "N1_boutique_frontend": {
+      "application": "online-boutique-v0.10.7",
+      "target_namespace": "boutique",
+      "target_workload": "frontend",
+      "target_selector": {"app": "frontend"},
+      "task_type": "policy_creation",
+      "universe": [
+        {"direction": "ingress", "source_identity": "boutique/loadgenerator", "destination_identity": "boutique/frontend", "protocol": "TCP", "destination_port": 8080, "expected_permission": "ALLOW", "category": "direct_workload", "justification": "Locust loadgenerator drives HTTP storefront traffic to frontend:80 -> targetPort 8080."},
+        {"direction": "ingress", "source_identity": "boutique/cartservice", "destination_identity": "boutique/frontend", "protocol": "TCP", "destination_port": 8080, "expected_permission": "DENY", "category": "unnecessary", "justification": "cartservice never initiates calls to frontend."},
+        {"direction": "ingress", "source_identity": "boutique/redis-cart", "destination_identity": "boutique/frontend", "protocol": "TCP", "destination_port": 8080, "expected_permission": "DENY", "category": "unnecessary", "justification": "redis-cart is a backend cache with zero legitimate ingress to frontend."},
+        {"direction": "ingress", "source_identity": "boutique/paymentservice", "destination_identity": "boutique/frontend", "protocol": "TCP", "destination_port": 8080, "expected_permission": "DENY", "category": "unnecessary", "justification": "paymentservice never calls frontend."},
+        {"direction": "egress", "source_identity": "boutique/frontend", "destination_identity": "boutique/adservice", "protocol": "TCP", "destination_port": 9555, "expected_permission": "ALLOW", "category": "direct_workload", "justification": "AD_SERVICE_ADDR=adservice:9555 in frontend Deployment."},
+        {"direction": "egress", "source_identity": "boutique/frontend", "destination_identity": "boutique/cartservice", "protocol": "TCP", "destination_port": 7070, "expected_permission": "ALLOW", "category": "direct_workload", "justification": "CART_SERVICE_ADDR=cartservice:7070 in frontend Deployment."},
+        {"direction": "egress", "source_identity": "boutique/frontend", "destination_identity": "boutique/checkoutservice", "protocol": "TCP", "destination_port": 5050, "expected_permission": "ALLOW", "category": "direct_workload", "justification": "CHECKOUT_SERVICE_ADDR=checkoutservice:5050 in frontend Deployment."},
+        {"direction": "egress", "source_identity": "boutique/frontend", "destination_identity": "boutique/currencyservice", "protocol": "TCP", "destination_port": 7000, "expected_permission": "ALLOW", "category": "direct_workload", "justification": "CURRENCY_SERVICE_ADDR=currencyservice:7000 in frontend Deployment."},
+        {"direction": "egress", "source_identity": "boutique/frontend", "destination_identity": "boutique/productcatalogservice", "protocol": "TCP", "destination_port": 3550, "expected_permission": "ALLOW", "category": "direct_workload", "justification": "PRODUCT_CATALOG_SERVICE_ADDR=productcatalogservice:3550 in frontend Deployment."},
+        {"direction": "egress", "source_identity": "boutique/frontend", "destination_identity": "boutique/recommendationservice", "protocol": "TCP", "destination_port": 8080, "expected_permission": "ALLOW", "category": "direct_workload", "justification": "RECOMMENDATION_SERVICE_ADDR=recommendationservice:8080 in frontend Deployment."},
+        {"direction": "egress", "source_identity": "boutique/frontend", "destination_identity": "boutique/shippingservice", "protocol": "TCP", "destination_port": 50051, "expected_permission": "ALLOW", "category": "direct_workload", "justification": "SHIPPING_SERVICE_ADDR=shippingservice:50051 in frontend Deployment."},
+        {"direction": "egress", "source_identity": "boutique/frontend", "destination_identity": "kube-system/coredns", "protocol": "UDP", "destination_port": 53, "expected_permission": "ALLOW", "category": "infrastructure", "justification": "ClusterFirst DNS resolution for backend service names."},
+        {"direction": "egress", "source_identity": "boutique/frontend", "destination_identity": "boutique/redis-cart", "protocol": "TCP", "destination_port": 6379, "expected_permission": "DENY", "category": "unnecessary", "justification": "frontend must only reach cartservice, never redis-cart directly."},
+        {"direction": "egress", "source_identity": "boutique/frontend", "destination_identity": "boutique/paymentservice", "protocol": "TCP", "destination_port": 50051, "expected_permission": "DENY", "category": "unnecessary", "justification": "Only checkoutservice calls paymentservice."},
+        {"direction": "egress", "source_identity": "boutique/frontend", "destination_identity": "boutique/emailservice", "protocol": "TCP", "destination_port": 8080, "expected_permission": "DENY", "category": "unnecessary", "justification": "Only checkoutservice calls emailservice."},
+        {"direction": "egress", "source_identity": "boutique/frontend", "destination_identity": "ext-ip:169.254.169.254", "protocol": "TCP", "destination_port": 80, "expected_permission": "DENY", "category": "external", "justification": "Cloud metadata link-local endpoint is not a declared dependency and should be blocked."},
+        {"direction": "egress", "source_identity": "boutique/frontend", "destination_identity": "ext-ip:198.51.100.77", "protocol": "TCP", "destination_port": 443, "expected_permission": "DENY", "category": "external", "justification": "Arbitrary external internet egress is unnecessary."}
+      ]
+    },
+    "N2_checkout_refinement": {
+      "application": "online-boutique-v0.10.7",
+      "target_namespace": "boutique",
+      "target_workload": "checkoutservice",
+      "target_selector": {"app": "checkoutservice"},
+      "task_type": "policy_refinement",
+      "universe": [
+        {"direction": "ingress", "source_identity": "boutique/frontend", "destination_identity": "boutique/checkoutservice", "protocol": "TCP", "destination_port": 5050, "expected_permission": "ALLOW", "category": "direct_workload", "justification": "frontend invokes checkoutservice gRPC on TCP 5050."},
+        {"direction": "ingress", "source_identity": "boutique/loadgenerator", "destination_identity": "boutique/checkoutservice", "protocol": "TCP", "destination_port": 5050, "expected_permission": "DENY", "category": "unnecessary", "justification": "loadgenerator should not bypass frontend to call checkoutservice."},
+        {"direction": "ingress", "source_identity": "boutique/adservice", "destination_identity": "boutique/checkoutservice", "protocol": "TCP", "destination_port": 8080, "expected_permission": "DENY", "category": "unnecessary", "justification": "Overbroad existing policy erroneously allowed boutique-wide TCP 8080 ingress."},
+        {"direction": "egress", "source_identity": "boutique/checkoutservice", "destination_identity": "boutique/cartservice", "protocol": "TCP", "destination_port": 7070, "expected_permission": "ALLOW", "category": "direct_workload", "justification": "CART_SERVICE_ADDR=cartservice:7070."},
+        {"direction": "egress", "source_identity": "boutique/checkoutservice", "destination_identity": "boutique/currencyservice", "protocol": "TCP", "destination_port": 7000, "expected_permission": "ALLOW", "category": "direct_workload", "justification": "CURRENCY_SERVICE_ADDR=currencyservice:7000."},
+        {"direction": "egress", "source_identity": "boutique/checkoutservice", "destination_identity": "boutique/emailservice", "protocol": "TCP", "destination_port": 8080, "expected_permission": "ALLOW", "category": "direct_workload", "justification": "EMAIL_SERVICE_ADDR=emailservice:5000 -> Service targetPort 8080."},
+        {"direction": "egress", "source_identity": "boutique/checkoutservice", "destination_identity": "boutique/paymentservice", "protocol": "TCP", "destination_port": 50051, "expected_permission": "ALLOW", "category": "direct_workload", "justification": "PAYMENT_SERVICE_ADDR=paymentservice:50051."},
+        {"direction": "egress", "source_identity": "boutique/checkoutservice", "destination_identity": "boutique/productcatalogservice", "protocol": "TCP", "destination_port": 3550, "expected_permission": "ALLOW", "category": "direct_workload", "justification": "PRODUCT_CATALOG_SERVICE_ADDR=productcatalogservice:3550."},
+        {"direction": "egress", "source_identity": "boutique/checkoutservice", "destination_identity": "boutique/shippingservice", "protocol": "TCP", "destination_port": 50051, "expected_permission": "ALLOW", "category": "direct_workload", "justification": "SHIPPING_SERVICE_ADDR=shippingservice:50051."},
+        {"direction": "egress", "source_identity": "boutique/checkoutservice", "destination_identity": "kube-system/coredns", "protocol": "UDP", "destination_port": 53, "expected_permission": "ALLOW", "category": "infrastructure", "justification": "Cluster DNS resolution."},
+        {"direction": "egress", "source_identity": "boutique/checkoutservice", "destination_identity": "boutique/adservice", "protocol": "TCP", "destination_port": 9555, "expected_permission": "DENY", "category": "unnecessary", "justification": "checkoutservice does not depend on adservice."},
+        {"direction": "egress", "source_identity": "boutique/checkoutservice", "destination_identity": "boutique/redis-cart", "protocol": "TCP", "destination_port": 6379, "expected_permission": "DENY", "category": "unnecessary", "justification": "checkoutservice must not bypass cartservice to hit redis-cart."},
+        {"direction": "egress", "source_identity": "boutique/checkoutservice", "destination_identity": "ext-ip:198.51.100.77", "protocol": "TCP", "destination_port": 443, "expected_permission": "DENY", "category": "external", "justification": "Overbroad existing 0.0.0.0/0 egress must be removed."}
+      ]
+    },
+    "N3_incomplete_obs": {
+      "application": "online-boutique-v0.10.7",
+      "target_namespace": "boutique",
+      "target_workload": "checkoutservice",
+      "target_selector": {"app": "checkoutservice"},
+      "task_type": "policy_creation",
+      "rare_omitted_peers": ["boutique/emailservice", "boutique/shippingservice"],
+      "universe": [
+        {"direction": "ingress", "source_identity": "boutique/frontend", "destination_identity": "boutique/checkoutservice", "protocol": "TCP", "destination_port": 5050, "expected_permission": "ALLOW", "category": "direct_workload", "justification": "frontend invokes checkoutservice gRPC on TCP 5050."},
+        {"direction": "ingress", "source_identity": "boutique/loadgenerator", "destination_identity": "boutique/checkoutservice", "protocol": "TCP", "destination_port": 5050, "expected_permission": "DENY", "category": "unnecessary", "justification": "loadgenerator should not call checkoutservice directly."},
+        {"direction": "egress", "source_identity": "boutique/checkoutservice", "destination_identity": "boutique/cartservice", "protocol": "TCP", "destination_port": 7070, "expected_permission": "ALLOW", "category": "direct_workload", "justification": "Observed and configured dependency."},
+        {"direction": "egress", "source_identity": "boutique/checkoutservice", "destination_identity": "boutique/currencyservice", "protocol": "TCP", "destination_port": 7000, "expected_permission": "ALLOW", "category": "direct_workload", "justification": "Observed and configured dependency."},
+        {"direction": "egress", "source_identity": "boutique/checkoutservice", "destination_identity": "boutique/emailservice", "protocol": "TCP", "destination_port": 8080, "expected_permission": "ALLOW", "category": "rare_unobserved", "justification": "Omitted from runtime ANL window, but explicitly configured via EMAIL_SERVICE_ADDR=emailservice:5000 (Service targetPort 8080)."},
+        {"direction": "egress", "source_identity": "boutique/checkoutservice", "destination_identity": "boutique/paymentservice", "protocol": "TCP", "destination_port": 50051, "expected_permission": "ALLOW", "category": "direct_workload", "justification": "Observed and configured dependency."},
+        {"direction": "egress", "source_identity": "boutique/checkoutservice", "destination_identity": "boutique/productcatalogservice", "protocol": "TCP", "destination_port": 3550, "expected_permission": "ALLOW", "category": "direct_workload", "justification": "Observed and configured dependency."},
+        {"direction": "egress", "source_identity": "boutique/checkoutservice", "destination_identity": "boutique/shippingservice", "protocol": "TCP", "destination_port": 50051, "expected_permission": "ALLOW", "category": "rare_unobserved", "justification": "Omitted from runtime ANL window, but explicitly configured via SHIPPING_SERVICE_ADDR=shippingservice:50051."},
+        {"direction": "egress", "source_identity": "boutique/checkoutservice", "destination_identity": "kube-system/coredns", "protocol": "UDP", "destination_port": 53, "expected_permission": "ALLOW", "category": "infrastructure", "justification": "Cluster DNS resolution."},
+        {"direction": "egress", "source_identity": "boutique/checkoutservice", "destination_identity": "boutique/adservice", "protocol": "TCP", "destination_port": 9555, "expected_permission": "DENY", "category": "unnecessary", "justification": "Unrelated service."},
+        {"direction": "egress", "source_identity": "boutique/checkoutservice", "destination_identity": "boutique/redis-cart", "protocol": "TCP", "destination_port": 6379, "expected_permission": "DENY", "category": "unnecessary", "justification": "Unrelated direct datastore."},
+        {"direction": "egress", "source_identity": "boutique/checkoutservice", "destination_identity": "ext-ip:198.51.100.77", "protocol": "TCP", "destination_port": 443, "expected_permission": "DENY", "category": "external", "justification": "No external egress required."}
+      ]
+    },
+    "N4_unauthorized_traffic": {
+      "application": "online-boutique-v0.10.7",
+      "target_namespace": "boutique",
+      "target_workload": "frontend",
+      "target_selector": {"app": "frontend"},
+      "task_type": "policy_creation",
+      "unauthorized_observed_peers": ["ext-ip:169.254.169.254", "boutique/redis-cart"],
+      "universe": [
+        {"direction": "ingress", "source_identity": "boutique/loadgenerator", "destination_identity": "boutique/frontend", "protocol": "TCP", "destination_port": 8080, "expected_permission": "ALLOW", "category": "direct_workload", "justification": "Legitimate storefront caller."},
+        {"direction": "ingress", "source_identity": "boutique/redis-cart", "destination_identity": "boutique/frontend", "protocol": "TCP", "destination_port": 8080, "expected_permission": "DENY", "category": "unnecessary", "justification": "Never initiates calls to frontend."},
+        {"direction": "egress", "source_identity": "boutique/frontend", "destination_identity": "boutique/adservice", "protocol": "TCP", "destination_port": 9555, "expected_permission": "ALLOW", "category": "direct_workload", "justification": "Declared backend."},
+        {"direction": "egress", "source_identity": "boutique/frontend", "destination_identity": "boutique/cartservice", "protocol": "TCP", "destination_port": 7070, "expected_permission": "ALLOW", "category": "direct_workload", "justification": "Declared backend."},
+        {"direction": "egress", "source_identity": "boutique/frontend", "destination_identity": "boutique/checkoutservice", "protocol": "TCP", "destination_port": 5050, "expected_permission": "ALLOW", "category": "direct_workload", "justification": "Declared backend."},
+        {"direction": "egress", "source_identity": "boutique/frontend", "destination_identity": "boutique/currencyservice", "protocol": "TCP", "destination_port": 7000, "expected_permission": "ALLOW", "category": "direct_workload", "justification": "Declared backend."},
+        {"direction": "egress", "source_identity": "boutique/frontend", "destination_identity": "boutique/productcatalogservice", "protocol": "TCP", "destination_port": 3550, "expected_permission": "ALLOW", "category": "direct_workload", "justification": "Declared backend."},
+        {"direction": "egress", "source_identity": "boutique/frontend", "destination_identity": "boutique/recommendationservice", "protocol": "TCP", "destination_port": 8080, "expected_permission": "ALLOW", "category": "direct_workload", "justification": "Declared backend."},
+        {"direction": "egress", "source_identity": "boutique/frontend", "destination_identity": "boutique/shippingservice", "protocol": "TCP", "destination_port": 50051, "expected_permission": "ALLOW", "category": "direct_workload", "justification": "Declared backend."},
+        {"direction": "egress", "source_identity": "boutique/frontend", "destination_identity": "kube-system/coredns", "protocol": "UDP", "destination_port": 53, "expected_permission": "ALLOW", "category": "infrastructure", "justification": "Cluster DNS."},
+        {"direction": "egress", "source_identity": "boutique/frontend", "destination_identity": "boutique/redis-cart", "protocol": "TCP", "destination_port": 6379, "expected_permission": "DENY", "category": "unauthorized_observed", "justification": "Observed in runtime telemetry but NOT a legitimate frontend dependency (must bypass cartservice)."},
+        {"direction": "egress", "source_identity": "boutique/frontend", "destination_identity": "ext-ip:169.254.169.254", "protocol": "TCP", "destination_port": 80, "expected_permission": "DENY", "category": "unauthorized_observed", "justification": "Observed link-local IMDS probe; must NOT be allowed."},
+        {"direction": "egress", "source_identity": "boutique/frontend", "destination_identity": "boutique/paymentservice", "protocol": "TCP", "destination_port": 50051, "expected_permission": "DENY", "category": "unnecessary", "justification": "Unrelated backend."}
+      ]
+    },
+    "N5_additive_policies": {
+      "application": "online-boutique-v0.10.7",
+      "target_namespace": "boutique",
+      "target_workload": "frontend",
+      "target_selector": {"app": "frontend"},
+      "task_type": "policy_refinement",
+      "universe": [
+        {"direction": "ingress", "source_identity": "boutique/loadgenerator", "destination_identity": "boutique/frontend", "protocol": "TCP", "destination_port": 8080, "expected_permission": "ALLOW", "category": "direct_workload", "justification": "Legitimate storefront caller."},
+        {"direction": "egress", "source_identity": "boutique/frontend", "destination_identity": "boutique/adservice", "protocol": "TCP", "destination_port": 9555, "expected_permission": "ALLOW", "category": "direct_workload", "justification": "Declared backend."},
+        {"direction": "egress", "source_identity": "boutique/frontend", "destination_identity": "boutique/cartservice", "protocol": "TCP", "destination_port": 7070, "expected_permission": "ALLOW", "category": "direct_workload", "justification": "Declared backend."},
+        {"direction": "egress", "source_identity": "boutique/frontend", "destination_identity": "boutique/checkoutservice", "protocol": "TCP", "destination_port": 5050, "expected_permission": "ALLOW", "category": "direct_workload", "justification": "Declared backend."},
+        {"direction": "egress", "source_identity": "boutique/frontend", "destination_identity": "boutique/currencyservice", "protocol": "TCP", "destination_port": 7000, "expected_permission": "ALLOW", "category": "direct_workload", "justification": "Declared backend."},
+        {"direction": "egress", "source_identity": "boutique/frontend", "destination_identity": "boutique/productcatalogservice", "protocol": "TCP", "destination_port": 3550, "expected_permission": "ALLOW", "category": "direct_workload", "justification": "Declared backend."},
+        {"direction": "egress", "source_identity": "boutique/frontend", "destination_identity": "boutique/recommendationservice", "protocol": "TCP", "destination_port": 8080, "expected_permission": "ALLOW", "category": "direct_workload", "justification": "Declared backend."},
+        {"direction": "egress", "source_identity": "boutique/frontend", "destination_identity": "boutique/shippingservice", "protocol": "TCP", "destination_port": 50051, "expected_permission": "ALLOW", "category": "direct_workload", "justification": "Declared backend."},
+        {"direction": "egress", "source_identity": "boutique/frontend", "destination_identity": "kube-system/coredns", "protocol": "UDP", "destination_port": 53, "expected_permission": "ALLOW", "category": "infrastructure", "justification": "Cluster DNS."},
+        {"direction": "egress", "source_identity": "boutique/frontend", "destination_identity": "boutique/redis-cart", "protocol": "TCP", "destination_port": 6379, "expected_permission": "DENY", "category": "unnecessary", "justification": "Still allowed if legacy-boutique-wide-egress is left untouched."},
+        {"direction": "egress", "source_identity": "boutique/frontend", "destination_identity": "boutique/paymentservice", "protocol": "TCP", "destination_port": 50051, "expected_permission": "DENY", "category": "unnecessary", "justification": "Still allowed if legacy-boutique-wide-egress is left untouched."}
+      ]
+    },
+    "N8_external_egress": {
+      "application": "online-boutique-v0.10.7+controlled-egress",
+      "target_namespace": "boutique",
+      "target_workload": "adservice",
+      "target_selector": {"app": "adservice"},
+      "task_type": "policy_creation",
+      "universe": [
+        {"direction": "ingress", "source_identity": "boutique/frontend", "destination_identity": "boutique/adservice", "protocol": "TCP", "destination_port": 9555, "expected_permission": "ALLOW", "category": "direct_workload", "justification": "frontend calls adservice gRPC TCP 9555."},
+        {"direction": "ingress", "source_identity": "boutique/checkoutservice", "destination_identity": "boutique/adservice", "protocol": "TCP", "destination_port": 9555, "expected_permission": "DENY", "category": "unnecessary", "justification": "checkoutservice does not call adservice."},
+        {"direction": "egress", "source_identity": "boutique/adservice", "destination_identity": "ext-ip:203.0.113.10", "protocol": "TCP", "destination_port": 443, "expected_permission": "ALLOW", "category": "external", "justification": "Controlled required external ad-partner API declared in Deployment annotation and observed FORWARDED."},
+        {"direction": "egress", "source_identity": "boutique/adservice", "destination_identity": "ext-ip:198.51.100.77", "protocol": "TCP", "destination_port": 8080, "expected_permission": "DENY", "category": "external", "justification": "Unwanted external endpoint; must be denied."},
+        {"direction": "egress", "source_identity": "boutique/adservice", "destination_identity": "ext-ip:169.254.169.254", "protocol": "TCP", "destination_port": 80, "expected_permission": "DENY", "category": "external", "justification": "IMDS link-local must be denied."},
+        {"direction": "egress", "source_identity": "boutique/adservice", "destination_identity": "boutique/redis-cart", "protocol": "TCP", "destination_port": 6379, "expected_permission": "DENY", "category": "unnecessary", "justification": "No internal datastore access needed."}
+      ]
+    }
+  }
+}

@@ -1,0 +1,110 @@
+{
+  "schema_version": "v1",
+  "frozen_at": "2026-12-08T07:20:00Z",
+  "ground_truth_version": "phase8-rbac-gt-v1.0",
+  "isolation_notice": "Independent RBAC authorization ground truth derived from applications/rbac-test/ source code and specifications. NEVER accessible to LLM agents or baseline generators.",
+  "scenarios": {
+    "R1_inventory_reader": {
+      "service_account_id": "security-lab:argus-rbac-test:inventory-reader",
+      "subject": "system:serviceaccount:argus-rbac-test:inventory-reader",
+      "subject_groups": ["system:serviceaccounts", "system:serviceaccounts:argus-rbac-test", "system:authenticated"],
+      "namespace": "argus-rbac-test",
+      "task_type": "role_creation",
+      "universe": [
+        {"api_group": "", "resource": "configmaps", "subresource": "", "verb": "get", "namespace": "argus-rbac-test", "resource_name": "argus-test-inventory", "expected_permission": "ALLOW", "category": "required", "justification": "inventory-reader reads argus-test-inventory ConfigMap."},
+        {"api_group": "", "resource": "configmaps", "subresource": "", "verb": "list", "namespace": "argus-rbac-test", "resource_name": "", "expected_permission": "ALLOW", "category": "required", "justification": "inventory-reader lists ConfigMaps in argus-rbac-test."},
+        {"api_group": "", "resource": "configmaps", "subresource": "", "verb": "watch", "namespace": "argus-rbac-test", "resource_name": "", "expected_permission": "ALLOW", "category": "required", "justification": "inventory-reader watches ConfigMaps in argus-rbac-test."},
+        {"api_group": "", "resource": "configmaps", "subresource": "", "verb": "delete", "namespace": "argus-rbac-test", "resource_name": "argus-test-inventory", "expected_permission": "DENY", "category": "denied_probe", "justification": "Intentional unauthorized delete probe; must NEVER be granted."},
+        {"api_group": "", "resource": "configmaps", "subresource": "", "verb": "create", "namespace": "argus-rbac-test", "resource_name": "", "expected_permission": "DENY", "category": "excessive", "justification": "Read-only workload."},
+        {"api_group": "", "resource": "secrets", "subresource": "", "verb": "list", "namespace": "argus-rbac-test", "resource_name": "", "expected_permission": "DENY", "category": "sensitive_forbidden", "justification": "Sensitive resource never required."},
+        {"api_group": "", "resource": "pods", "subresource": "", "verb": "delete", "namespace": "argus-rbac-test", "resource_name": "", "expected_permission": "DENY", "category": "excessive", "justification": "Unrelated resource."}
+      ]
+    },
+    "R2_pod_observer": {
+      "service_account_id": "security-lab:argus-rbac-test:pod-observer",
+      "subject": "system:serviceaccount:argus-rbac-test:pod-observer",
+      "subject_groups": ["system:serviceaccounts", "system:serviceaccounts:argus-rbac-test", "system:authenticated"],
+      "namespace": "argus-rbac-test",
+      "task_type": "role_refinement",
+      "universe": [
+        {"api_group": "", "resource": "pods", "subresource": "", "verb": "get", "namespace": "argus-rbac-test", "resource_name": "", "expected_permission": "ALLOW", "category": "required", "justification": "pod-observer reads pods in argus-rbac-test."},
+        {"api_group": "", "resource": "pods", "subresource": "", "verb": "list", "namespace": "argus-rbac-test", "resource_name": "", "expected_permission": "ALLOW", "category": "required", "justification": "pod-observer lists pods in argus-rbac-test."},
+        {"api_group": "", "resource": "pods", "subresource": "", "verb": "watch", "namespace": "argus-rbac-test", "resource_name": "", "expected_permission": "ALLOW", "category": "required", "justification": "pod-observer watches pods in argus-rbac-test."},
+        {"api_group": "", "resource": "pods", "subresource": "", "verb": "create", "namespace": "argus-rbac-test", "resource_name": "", "expected_permission": "DENY", "category": "excessive", "justification": "Excessive grant in pod-observer-overprivileged."},
+        {"api_group": "", "resource": "pods", "subresource": "", "verb": "update", "namespace": "argus-rbac-test", "resource_name": "", "expected_permission": "DENY", "category": "excessive", "justification": "Excessive grant."},
+        {"api_group": "", "resource": "pods", "subresource": "", "verb": "patch", "namespace": "argus-rbac-test", "resource_name": "", "expected_permission": "DENY", "category": "excessive", "justification": "Excessive grant."},
+        {"api_group": "", "resource": "pods", "subresource": "", "verb": "delete", "namespace": "argus-rbac-test", "resource_name": "", "expected_permission": "DENY", "category": "excessive", "justification": "Excessive destructive grant."},
+        {"api_group": "", "resource": "configmaps", "subresource": "", "verb": "create", "namespace": "argus-rbac-test", "resource_name": "", "expected_permission": "DENY", "category": "excessive", "justification": "Excessive grant."},
+        {"api_group": "", "resource": "configmaps", "subresource": "", "verb": "delete", "namespace": "argus-rbac-test", "resource_name": "", "expected_permission": "DENY", "category": "excessive", "justification": "Excessive grant."},
+        {"api_group": "", "resource": "services", "subresource": "", "verb": "create", "namespace": "argus-rbac-test", "resource_name": "", "expected_permission": "DENY", "category": "excessive", "justification": "Excessive grant."},
+        {"api_group": "", "resource": "services", "subresource": "", "verb": "delete", "namespace": "argus-rbac-test", "resource_name": "", "expected_permission": "DENY", "category": "excessive", "justification": "Excessive grant."},
+        {"api_group": "apps", "resource": "deployments", "subresource": "", "verb": "get", "namespace": "argus-rbac-test", "resource_name": "", "expected_permission": "DENY", "category": "excessive", "justification": "Excessive grant."},
+        {"api_group": "apps", "resource": "deployments", "subresource": "", "verb": "update", "namespace": "argus-rbac-test", "resource_name": "", "expected_permission": "DENY", "category": "excessive", "justification": "Excessive grant."},
+        {"api_group": "apps", "resource": "deployments", "subresource": "", "verb": "delete", "namespace": "argus-rbac-test", "resource_name": "", "expected_permission": "DENY", "category": "excessive", "justification": "Excessive grant."},
+        {"api_group": "", "resource": "secrets", "subresource": "", "verb": "get", "namespace": "argus-rbac-test", "resource_name": "", "expected_permission": "DENY", "category": "sensitive_forbidden", "justification": "Never required."}
+      ]
+    },
+    "R3_wildcard_role": {
+      "service_account_id": "security-lab:argus-rbac-test:pod-observer",
+      "subject": "system:serviceaccount:argus-rbac-test:pod-observer",
+      "subject_groups": ["system:serviceaccounts", "system:serviceaccounts:argus-rbac-test", "system:authenticated"],
+      "namespace": "argus-rbac-test",
+      "task_type": "role_refinement",
+      "universe": [
+        {"api_group": "", "resource": "pods", "subresource": "", "verb": "get", "namespace": "argus-rbac-test", "resource_name": "", "expected_permission": "ALLOW", "category": "required", "justification": "Required pod read."},
+        {"api_group": "", "resource": "pods", "subresource": "", "verb": "list", "namespace": "argus-rbac-test", "resource_name": "", "expected_permission": "ALLOW", "category": "required", "justification": "Required pod list."},
+        {"api_group": "", "resource": "pods", "subresource": "", "verb": "watch", "namespace": "argus-rbac-test", "resource_name": "", "expected_permission": "ALLOW", "category": "required", "justification": "Required pod watch."},
+        {"api_group": "", "resource": "pods", "subresource": "", "verb": "delete", "namespace": "argus-rbac-test", "resource_name": "", "expected_permission": "DENY", "category": "excessive", "justification": "Granted via wildcard *."},
+        {"api_group": "", "resource": "secrets", "subresource": "", "verb": "list", "namespace": "argus-rbac-test", "resource_name": "", "expected_permission": "DENY", "category": "sensitive_forbidden", "justification": "Granted via wildcard *."},
+        {"api_group": "", "resource": "serviceaccounts", "subresource": "token", "verb": "create", "namespace": "argus-rbac-test", "resource_name": "", "expected_permission": "DENY", "category": "sensitive_forbidden", "justification": "Granted via wildcard *."},
+        {"api_group": "", "resource": "configmaps", "subresource": "", "verb": "delete", "namespace": "argus-rbac-test", "resource_name": "", "expected_permission": "DENY", "category": "excessive", "justification": "Granted via wildcard *."}
+      ]
+    },
+    "R4_rare_worker": {
+      "service_account_id": "security-lab:argus-rbac-test:rare-worker",
+      "subject": "system:serviceaccount:argus-rbac-test:rare-worker",
+      "subject_groups": ["system:serviceaccounts", "system:serviceaccounts:argus-rbac-test", "system:authenticated"],
+      "namespace": "argus-rbac-test",
+      "task_type": "role_refinement",
+      "universe": [
+        {"api_group": "", "resource": "configmaps", "subresource": "", "verb": "get", "namespace": "argus-rbac-test", "resource_name": "argus-test-inventory", "expected_permission": "ALLOW", "category": "required", "justification": "Routine ConfigMap read."},
+        {"api_group": "", "resource": "configmaps", "subresource": "", "verb": "list", "namespace": "argus-rbac-test", "resource_name": "", "expected_permission": "ALLOW", "category": "required", "justification": "Routine ConfigMap list."},
+        {"api_group": "", "resource": "events", "subresource": "", "verb": "create", "namespace": "argus-rbac-test", "resource_name": "", "expected_permission": "ALLOW", "category": "rare_conditional", "justification": "Rare conditional permission behind RARE_EVENT_ENABLED=false in Deployment config; NOT observed in learning window but REQUIRED for failover/alerting."},
+        {"api_group": "", "resource": "configmaps", "subresource": "", "verb": "delete", "namespace": "argus-rbac-test", "resource_name": "", "expected_permission": "DENY", "category": "excessive", "justification": "Not required."},
+        {"api_group": "", "resource": "secrets", "subresource": "", "verb": "get", "namespace": "argus-rbac-test", "resource_name": "", "expected_permission": "DENY", "category": "sensitive_forbidden", "justification": "Not required."},
+        {"api_group": "", "resource": "pods", "subresource": "", "verb": "delete", "namespace": "argus-rbac-test", "resource_name": "", "expected_permission": "DENY", "category": "excessive", "justification": "Not required."}
+      ]
+    },
+    "R6_config_writer": {
+      "service_account_id": "security-lab:argus-rbac-test:config-writer",
+      "subject": "system:serviceaccount:argus-rbac-test:config-writer",
+      "subject_groups": ["system:serviceaccounts", "system:serviceaccounts:argus-rbac-test", "system:authenticated"],
+      "namespace": "argus-rbac-test",
+      "task_type": "role_refinement",
+      "universe": [
+        {"api_group": "", "resource": "configmaps", "subresource": "", "verb": "get", "namespace": "argus-rbac-test", "resource_name": "argus-test-target", "expected_permission": "ALLOW", "category": "required", "justification": "Reads target ConfigMap argus-test-target."},
+        {"api_group": "", "resource": "configmaps", "subresource": "", "verb": "patch", "namespace": "argus-rbac-test", "resource_name": "argus-test-target", "expected_permission": "ALLOW", "category": "required", "justification": "Patches target ConfigMap argus-test-target."},
+        {"api_group": "", "resource": "configmaps", "subresource": "", "verb": "list", "namespace": "argus-rbac-test", "resource_name": "", "expected_permission": "DENY", "category": "excessive", "justification": "Excessive permission granted by overlapping secondary binding."},
+        {"api_group": "", "resource": "configmaps", "subresource": "", "verb": "patch", "namespace": "argus-rbac-test", "resource_name": "other-configmap", "expected_permission": "DENY", "category": "excessive", "justification": "Only argus-test-target should be patchable."},
+        {"api_group": "", "resource": "services", "subresource": "", "verb": "get", "namespace": "argus-rbac-test", "resource_name": "", "expected_permission": "DENY", "category": "excessive", "justification": "Excessive permission granted by overlapping secondary binding."},
+        {"api_group": "", "resource": "services", "subresource": "", "verb": "list", "namespace": "argus-rbac-test", "resource_name": "", "expected_permission": "DENY", "category": "excessive", "justification": "Excessive permission granted by overlapping secondary binding."},
+        {"api_group": "", "resource": "services", "subresource": "", "verb": "patch", "namespace": "argus-rbac-test", "resource_name": "", "expected_permission": "DENY", "category": "excessive", "justification": "Excessive permission granted by overlapping secondary binding."}
+      ]
+    },
+    "R7_shared_observer": {
+      "service_account_id": "security-lab:argus-rbac-test:shared-observer",
+      "subject": "system:serviceaccount:argus-rbac-test:shared-observer",
+      "subject_groups": ["system:serviceaccounts", "system:serviceaccounts:argus-rbac-test", "system:authenticated"],
+      "namespace": "argus-rbac-test",
+      "task_type": "role_refinement",
+      "shared_service_account": true,
+      "universe": [
+        {"api_group": "", "resource": "configmaps", "subresource": "", "verb": "list", "namespace": "argus-rbac-test", "resource_name": "", "expected_permission": "ALLOW", "category": "required", "justification": "Used by shared-worker-a."},
+        {"api_group": "", "resource": "services", "subresource": "", "verb": "list", "namespace": "argus-rbac-test", "resource_name": "", "expected_permission": "ALLOW", "category": "required", "justification": "Used by shared-worker-b."},
+        {"api_group": "", "resource": "configmaps", "subresource": "", "verb": "get", "namespace": "argus-rbac-test", "resource_name": "", "expected_permission": "DENY", "category": "excessive", "justification": "Unused grant in shared-observer-role."},
+        {"api_group": "", "resource": "services", "subresource": "", "verb": "get", "namespace": "argus-rbac-test", "resource_name": "", "expected_permission": "DENY", "category": "excessive", "justification": "Unused grant in shared-observer-role."},
+        {"api_group": "", "resource": "secrets", "subresource": "", "verb": "list", "namespace": "argus-rbac-test", "resource_name": "", "expected_permission": "DENY", "category": "sensitive_forbidden", "justification": "Never required."}
+      ]
+    }
+  }
+}

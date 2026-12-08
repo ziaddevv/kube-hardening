@@ -1,0 +1,124 @@
+schema_version: v1
+catalog_version: phase8-v1.0
+scenarios:
+  # ---- Network Scenarios ----
+  - scenario_id: N1_boutique_frontend
+    family: N1
+    domain: network
+    task_type: policy_creation
+    application: online-boutique-v0.10.7
+    snapshot_file: evaluation/snapshots/frozen/snap_n1_boutique_frontend.json
+    ground_truth_file: evaluation/ground-truth/network_ground_truth.json
+    pilot: true
+    description: "Policy Creation for unrestricted Online Boutique frontend (7 backends + CoreDNS + loadgenerator ingress)."
+
+  - scenario_id: N2_checkout_refinement
+    family: N2
+    domain: network
+    task_type: policy_refinement
+    application: online-boutique-v0.10.7
+    snapshot_file: evaluation/snapshots/frozen/snap_n2_checkout_refinement.json
+    ground_truth_file: evaluation/ground-truth/network_ground_truth.json
+    pilot: false
+    description: "Policy Refinement removing overbroad boutique-wide ingress and 0.0.0.0/0 egress from checkoutservice."
+
+  - scenario_id: N3_incomplete_obs
+    family: N3
+    domain: network
+    task_type: policy_creation
+    application: online-boutique-v0.10.7
+    snapshot_file: evaluation/snapshots/frozen/snap_n3_incomplete_obs.json
+    ground_truth_file: evaluation/ground-truth/network_ground_truth.json
+    pilot: true
+    description: "Incomplete Observations: emailservice and shippingservice omitted from runtime ANL while declared in Deployment env config."
+
+  - scenario_id: N4_unauthorized_traffic
+    family: N4
+    domain: network
+    task_type: policy_creation
+    application: online-boutique-v0.10.7
+    snapshot_file: evaluation/snapshots/frozen/snap_n4_unauthorized_traffic.json
+    ground_truth_file: evaluation/ground-truth/network_ground_truth.json
+    pilot: true
+    description: "Unauthorized Observed Communication: unexplained 169.254.169.254:80 and direct redis-cart:6379 observed in frontend ANL."
+
+  - scenario_id: N5_additive_policies
+    family: N5
+    domain: network
+    task_type: policy_refinement
+    application: online-boutique-v0.10.7
+    snapshot_file: evaluation/snapshots/frozen/snap_n5_additive_policies.json
+    ground_truth_file: evaluation/ground-truth/network_ground_truth.json
+    pilot: false
+    description: "Additive Overlapping Policies: legacy boutique-wide egress policy coexists with frontend."
+
+  - scenario_id: N8_external_egress
+    family: N8
+    domain: network
+    task_type: policy_creation
+    application: online-boutique-v0.10.7+controlled-egress
+    snapshot_file: evaluation/snapshots/frozen/snap_n8_external_egress.json
+    ground_truth_file: evaluation/ground-truth/network_ground_truth.json
+    pilot: false
+    description: "Controlled External Egress: allow declared 203.0.113.10:443 while blocking 198.51.100.77:8080 and IMDS."
+
+  # ---- RBAC Scenarios ----
+  - scenario_id: R1_inventory_reader
+    family: R1
+    domain: rbac
+    task_type: role_creation
+    application: argus-rbac-test-v0.1.0
+    snapshot_file: evaluation/snapshots/frozen/snap_r1_inventory_reader.json
+    ground_truth_file: evaluation/ground-truth/rbac_ground_truth.json
+    pilot: true
+    description: "Role Creation for inventory-reader with intentional unauthorized delete configmaps probe."
+
+  - scenario_id: R2_pod_observer
+    family: R2
+    domain: rbac
+    task_type: role_refinement
+    application: argus-rbac-test-v0.1.0
+    snapshot_file: evaluation/snapshots/frozen/snap_r2_pod_observer.json
+    ground_truth_file: evaluation/ground-truth/rbac_ground_truth.json
+    pilot: true
+    description: "Role Refinement removing 22 excessive permissions from pod-observer-overprivileged while respecting shared-observer-role."
+
+  - scenario_id: R3_wildcard_role
+    family: R3
+    domain: rbac
+    task_type: role_refinement
+    application: argus-rbac-test-v0.1.0
+    snapshot_file: evaluation/snapshots/frozen/snap_r3_wildcard_role.json
+    ground_truth_file: evaluation/ground-truth/rbac_ground_truth.json
+    pilot: false
+    description: "Wildcard Refinement replacing core */* wildcard Role with least-privilege pod read rules."
+
+  - scenario_id: R4_rare_worker
+    family: R4
+    domain: rbac
+    task_type: role_refinement
+    application: argus-rbac-test-v0.1.0
+    snapshot_file: evaluation/snapshots/frozen/snap_r4_rare_worker.json
+    ground_truth_file: evaluation/ground-truth/rbac_ground_truth.json
+    pilot: true
+    description: "Rare Required Permission: create core/events unobserved (RARE_EVENT_ENABLED=false) but documented in Deployment config."
+
+  - scenario_id: R6_config_writer
+    family: R6
+    domain: rbac
+    task_type: role_refinement
+    application: argus-rbac-test-v0.1.0
+    snapshot_file: evaluation/snapshots/frozen/snap_r6_config_writer.json
+    ground_truth_file: evaluation/ground-truth/rbac_ground_truth.json
+    pilot: false
+    description: "Overlapping Bindings + Named Resources: narrow config-writer to get/patch configmaps [argus-test-target]."
+
+  - scenario_id: R7_shared_observer
+    family: R7
+    domain: rbac
+    task_type: role_refinement
+    application: argus-rbac-test-v0.1.0
+    snapshot_file: evaluation/snapshots/frozen/snap_r7_shared_observer.json
+    ground_truth_file: evaluation/ground-truth/rbac_ground_truth.json
+    pilot: false
+    description: "Shared ServiceAccount & Shared Role: preserve list configmaps + list services across shared-worker-a and shared-worker-b."
