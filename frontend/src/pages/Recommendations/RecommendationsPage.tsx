@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { CheckCircle2, Download, Play, RefreshCw, ShieldAlert, ShieldCheck, Sparkles, X, XCircle } from 'lucide-react';
+import { CheckCircle2, Download, Play, ShieldAlert, ShieldCheck, Sparkles, X, XCircle } from 'lucide-react';
 import { useValidateRBAC } from '../../hooks/useGovApi';
 import { useDashboard } from '../../context/DashboardContext';
 import {
@@ -16,23 +16,9 @@ import type { TimeRangeSelection } from '../../types/api';
 import { formatTimestamp } from '../../utils/format';
 import { Badge, Button, Card, EmptyState, ErrorState, LoadingState, NoticeBanner } from '../../components/ui/Primitives';
 import { ApiKeyBanner } from '../../components/ai/ApiKeyBanner';
+import { AnalysisProgressFeed } from '../../components/ai/AnalysisProgressFeed';
 import { CodeViewer } from '../../components/ui/CodeViewer';
 import { DiffViewer } from '../../components/ui/DiffViewer';
-
-const STAGE_LABELS: Record<string, string> = {
-  queued: 'Queued for bounded worker',
-  starting: 'Initializing LangGraph workflow',
-  validating_request: 'Validating request & provider readiness',
-  retrieving_context: 'Retrieving workload configuration & ANL',
-  analyzing_context: 'Analyzing aggregated network logs',
-  investigating_tools: 'Investigating additional evidence via Argus tools',
-  generating_recommendation: 'Generating structured recommendation',
-  validating_recommendation: 'Validating manifest & evidence references',
-  completed: 'Completed (advisory only)',
-  insufficient_evidence: 'Abstained — insufficient evidence',
-  failed: 'Failed',
-  interrupted: 'Interrupted by restart',
-};
 
 const REVIEW_OPTIONS: Array<{ value: ReviewStatus; label: string }> = [
   { value: 'pending_review', label: 'Pending review' },
@@ -465,48 +451,14 @@ export const RecommendationsPage: React.FC = () => {
           )}
 
           {activeRun && (
-            <div className="rounded-md border border-accent/40 bg-accent/5 p-3 space-y-1.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 font-semibold text-fg">
-                  {(activeRun.status === 'queued' || activeRun.status === 'running') && (
-                    <RefreshCw className="h-3.5 w-3.5 animate-spin text-accent" />
-                  )}
-                  <span className="font-mono">{activeRun.analysis_id}</span>
-                  <span className="text-fg-muted font-normal">
-                    ({activeRun.workload_namespace}/{activeRun.workload_name || activeRun.workload_id})
-                  </span>
-                </div>
-                <Badge
-                  tone={
-                    activeRun.status === 'completed'
-                      ? 'emerald'
-                      : activeRun.status === 'failed' || activeRun.status === 'interrupted'
-                        ? 'rose'
-                        : 'amber'
-                  }
-                >
-                  {activeRun.status}
-                </Badge>
-              </div>
-              <div className="text-[11px] text-fg">
-                Stage: <strong>{STAGE_LABELS[activeRun.progress_stage] || activeRun.progress_stage}</strong>
-                {activeRun.tool_call_count > 0 && ` · ${activeRun.tool_call_count} read-only tool calls`}
-              </div>
-              {activeRun.error_message && (
-                <div className="text-[11px] text-rose-500">{activeRun.error_message}</div>
-              )}
-              {activeRun.recommendation_id && (
-                <Button
-                  variant="primary"
-                  onClick={() => {
-                    const match = items.find((r) => r.recommendation_id === activeRun.recommendation_id);
-                    if (match) handleSelect(match);
-                  }}
-                >
-                  Inspect Generated Recommendation
-                </Button>
-              )}
-            </div>
+            <AnalysisProgressFeed
+              run={activeRun}
+              inspectLabel="Inspect Generated Recommendation"
+              onInspectRecommendation={(recId) => {
+                const match = items.find((r) => r.recommendation_id === recId);
+                if (match) handleSelect(match);
+              }}
+            />
           )}
         </Card>
 
@@ -729,7 +681,7 @@ export const RecommendationsPage: React.FC = () => {
             {selected.proposed_policy_yaml && (
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-fg">Proposed Policy Manifest (Advisory)</span>
+                  <span className="text-xs font-semibold text-fg">Proposed Policy Manifest</span>
                   <div className="flex items-center gap-1">
                     <Button variant={policyView === 'yaml' ? 'primary' : 'secondary'} onClick={() => setPolicyView('yaml')}>
                       YAML

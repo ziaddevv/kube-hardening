@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ExternalLink, RefreshCw, ShieldAlert, Sparkles } from 'lucide-react';
+import { ShieldAlert, Sparkles } from 'lucide-react';
 import { useAIStatus, useAnalyses, useAnalysisDetail, useCreateAnalysis } from '../../hooks/useAiApi';
 import { useWorkloadPolicies } from '../../hooks/useApi';
 import type { WorkflowType } from '../../types/ai';
@@ -8,6 +8,7 @@ import type { TimeRangeSelection } from '../../types/api';
 import { formatNumber, formatTimestamp } from '../../utils/format';
 import { Badge, Button, NoticeBanner } from '../ui/Primitives';
 import { ApiKeyBanner } from '../ai/ApiKeyBanner';
+import { AnalysisProgressFeed } from '../ai/AnalysisProgressFeed';
 
 interface WorkloadHardeningTabProps {
   clusterId: string;
@@ -16,21 +17,6 @@ interface WorkloadHardeningTabProps {
   workloadNamespace: string;
   timeRange: TimeRangeSelection;
 }
-
-const STAGE_LABELS: Record<string, string> = {
-  queued: 'Queued for bounded worker',
-  starting: 'Initializing LangGraph workflow',
-  validating_request: 'Validating request & provider readiness',
-  retrieving_context: 'Retrieving workload configuration & ANL',
-  analyzing_context: 'Analyzing aggregated network logs',
-  investigating_tools: 'Investigating additional evidence via Argus tools',
-  generating_recommendation: 'Generating structured recommendation',
-  validating_recommendation: 'Validating manifest & evidence references',
-  completed: 'Completed (advisory only)',
-  insufficient_evidence: 'Abstained — insufficient evidence',
-  failed: 'Failed',
-  interrupted: 'Interrupted by restart',
-};
 
 export const WorkloadHardeningTab: React.FC<WorkloadHardeningTabProps> = ({
   clusterId,
@@ -157,46 +143,14 @@ export const WorkloadHardeningTab: React.FC<WorkloadHardeningTabProps> = ({
         </div>
       </div>
 
-      {/* Live Analysis Execution Progress (Strictly Backend-Reported States) */}
+      {/* Live Analysis Execution Progress (Vertical Top-to-Bottom Task Feed) */}
       {activeQuery.data?.analysis && (
-        <div className="rounded-md border border-accent/40 bg-accent/5 p-3 space-y-2 text-xs">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 font-semibold text-fg">
-              {(activeQuery.data.analysis.status === 'queued' || activeQuery.data.analysis.status === 'running') && (
-                <RefreshCw className="h-3.5 w-3.5 animate-spin text-accent" />
-              )}
-              <span>Run {activeQuery.data.analysis.analysis_id}</span>
-            </div>
-            <Badge
-              tone={
-                activeQuery.data.analysis.status === 'completed'
-                  ? 'emerald'
-                  : activeQuery.data.analysis.status === 'failed'
-                    ? 'rose'
-                    : 'amber'
-              }
-            >
-              {activeQuery.data.analysis.status}
-            </Badge>
-          </div>
-          <div className="text-[11px] text-fg">
-            Stage: <strong>{STAGE_LABELS[activeQuery.data.analysis.progress_stage] || activeQuery.data.analysis.progress_stage}</strong>
-          </div>
-          {activeQuery.data.analysis.progress_detail && (
-            <div className="text-[11px] text-fg-muted">{activeQuery.data.analysis.progress_detail}</div>
-          )}
-          {activeQuery.data.analysis.recommendation_id && (
-            <Button
-              variant="primary"
-              onClick={() =>
-                navigate(`/recommendations?selected=${encodeURIComponent(activeQuery.data!.analysis.recommendation_id!)}`)
-              }
-            >
-              <ExternalLink className="h-3.5 w-3.5" />
-              Inspect Recommendation
-            </Button>
-          )}
-        </div>
+        <AnalysisProgressFeed
+          run={activeQuery.data.analysis}
+          onInspectRecommendation={(recId) =>
+            navigate(`/recommendations?selected=${encodeURIComponent(recId)}`)
+          }
+        />
       )}
 
       {/* Recent Analyses for This Workload */}
